@@ -54,6 +54,8 @@ cmake --install build-win --config Release --prefix "$PWD/stage"
 
 安装阶段运行 Qt 部署工具。请检查 `bin/qt.conf`、`plugins/platforms/qwindows.dll`、`plugins/multimedia`、配套的 FFmpeg 库和 Visual C++ 运行库。使用 `stage/bin/qingyin.exe` 启动。在打包 Node.js 时，需要同时保存对应版本的许可，详见工作流。Windows 的 CTest 有四组，仅 Linux 官网组件相关的界面用例会跳过。MinGW 构建须使用与目标 Qt 匹配的编译器运行库。
 
+Windows 工作流还会解压最终的 ZIP，在独立步骤中使用包内的 Qt、Node.js 和服务脚本检查本地播放、音源和 Spotify 回环授权。测试程序、Qt Test 和离屏插件只加到临时验证目录。授权测试拦截浏览器打开动作，由本机回送拒绝结果，全程不使用真实账号。
+
 ## Android ARM64
 
 示例使用 Linux 主机、JDK 21、Android SDK 平台 36、Build Tools 36.0.0、NDK 27.2.12479018、Qt 6.10.3 的 Linux 和 Android arm64-v8a 套件。配置好 `JAVA_HOME`、`ANDROID_HOME` 和 `PATH`。Qt Android 需包含 Svg、Multimedia、ShaderTools，主机 Qt 需包含 ShaderTools。

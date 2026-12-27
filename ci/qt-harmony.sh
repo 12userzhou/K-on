@@ -86,7 +86,7 @@ meson compile -C build/fontconfig -j "$jobs"
 meson install -C build/fontconfig --destdir "$work/fontconfig-stage"
 cp -R fontconfig-stage/system/include/fontconfig "$prefix/include/"
 cp fontconfig-stage/system/lib/libfontconfig.a "$prefix/lib/"
-sed 's|^prefix=/system$|prefix=${pcfiledir}/../..|' \
+sed "s|^prefix=/system$|prefix=\${pcfiledir}/../..|" \
     fontconfig-stage/system/lib/pkgconfig/fontconfig.pc > "$prefix/lib/pkgconfig/fontconfig.pc"
 
 qt_flags=(-DQT_HOST_PATH="$QT_HOST_PATH" -DCMAKE_INSTALL_PREFIX="$qt"

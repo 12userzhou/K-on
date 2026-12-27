@@ -80,11 +80,11 @@ jobs:
           $qt = "$env:RUNNER_TEMP\Qt\$env:QT_VERSION\msvc2022_64"
           $env:PATH = "$qt\bin;$env:PATH"
           $node = (Get-Command node.exe).Source
-          cmake -S . -B build -G "Visual Studio 17 2022" -A x64 "-DCMAKE_PREFIX_PATH=$qt" -DBUILD_TESTING=ON "-DQINGYIN_NODE_EXECUTABLE=$node"
+          cmake -S . -B build -G "Visual Studio 17 2022" -A x64 "-DCMAKE_PREFIX_PATH=$qt" "-DBUILD_TESTING=ON" "-DQINGYIN_NODE_EXECUTABLE=$node"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           cmake --build build --config Release --parallel 3
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          ctest --test-dir build -C Release --output-on-failure --no-tests=error
+          ctest --test-dir build -C Release --output-on-failure "--no-tests=error"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           cmake --install build --config Release --prefix "$PWD/stage"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
@@ -103,6 +103,24 @@ jobs:
           python ci/notices.py "$qt" stage/share/licenses/qingyin/Qt-notices.zip
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Compress-Archive -Path stage/* -DestinationPath qingyin-windows-x64.zip
+      - name: Check the unpacked Windows player without the build SDK on PATH
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $qt = "$env:RUNNER_TEMP\Qt\$env:QT_VERSION\msvc2022_64"
+          $smoke = "$env:RUNNER_TEMP\qingyin-smoke"
+          Expand-Archive -LiteralPath qingyin-windows-x64.zip -DestinationPath $smoke
+          if (!(Test-Path "$smoke\bin\node.exe")) { throw 'Missing Windows Node.js runtime' }
+          $testFiles = @('build/Release/gui_tests.exe', 'build/Release/local_tests.exe', 'tests/fixture.cjs', "$qt\bin\Qt6Test.dll")
+          Copy-Item -LiteralPath $testFiles -Destination "$smoke\bin"
+          Copy-Item "$qt\plugins\platforms\qoffscreen.dll" -Destination "$smoke\plugins\platforms"
+          Set-Location "$smoke\bin"
+          $env:QT_QPA_PLATFORM = 'offscreen'
+          $env:QT_MEDIA_BACKEND = 'ffmpeg'
+          .\local_tests.exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          .\gui_tests.exe startup spotifyLoopback bridgeAndSourceFiles
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: qingyin-${{ matrix.name }}-x64

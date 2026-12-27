@@ -13,7 +13,10 @@
 #include <QFileDialog>
 #include <QMessageBox>
 #include <QJsonArray>
+#include <QNetworkProxy>
 #include <QScrollBar>
+#include <QTcpSocket>
+#include <QUrlQuery>
 #include <QWindow>
 #include <QSignalSpy>
 #include <QStandardPaths>
@@ -59,8 +62,12 @@ class GuiTests final : public QObject {
     Q_OBJECT
     QString fixture;
     int browserOpens=0;
+    QUrl authorization;
     Q_INVOKABLE void captureBrowser(const QUrl &url) {
-        if(url.scheme()=="https" && url.host()=="accounts.spotify.com") ++browserOpens;
+        if(url.scheme()=="https" && url.host()=="accounts.spotify.com") {
+            authorization=url;
+            ++browserOpens;
+        }
         else browserOpens=-100;
     }
     void simulate(Window &w) {
@@ -75,6 +82,8 @@ private slots:
     }
     void init() {
         QSettings().clear();
+        browserOpens=0;
+        authorization.clear();
     }
     void startup() {
         Window w;
@@ -142,6 +151,52 @@ private slots:
         QTRY_VERIFY(dialog.launched);
         dialog.close();
         QVERIFY(!dialog.job && !dialog.expiry.isActive() && QSettings().allKeys().isEmpty());
+    }
+    void spotifyLoopback() {
+        // Use the packaged worker. Intercept the browser launch and return
+        // denial over loopback, without contacting Spotify or using an account.
+        QDesktopServices::setUrlHandler("https",this,"captureBrowser");
+        const auto cleanup=qScopeGuard([this]{
+            QDesktopServices::unsetUrlHandler("https");
+            authorization.clear();
+        });
+        SpotifyLogin dialog;
+#ifdef Q_OS_WIN
+        // When checking the unpacked Windows ZIP, exercise the shipped Node.
+        if(!QFileInfo::exists(QCoreApplication::applicationDirPath()+"/node.exe"))
+#endif
+        dialog.bridge.nodeProgram=TEST_NODE;
+        dialog.client->setText(QString(32,'a'));
+        dialog.show();
+        dialog.action->click();
+        QTRY_COMPARE_WITH_TIMEOUT(browserOpens,1,10000);
+        QVERIFY(dialog.job && dialog.launched);
+        const QUrlQuery params(authorization);
+        const QUrl callback(params.queryItemValue("redirect_uri",QUrl::FullyDecoded));
+        QVERIFY(callback.scheme()=="http" && callback.host()=="127.0.0.1" &&
+                callback.path()=="/callback" && callback.port()>=1024);
+        const auto state=params.queryItemValue("state").toLatin1();
+        QVERIFY(state.size()==43);
+        QTcpSocket socket;
+        socket.setProxy(QNetworkProxy::NoProxy);
+        socket.connectToHost(QHostAddress::LocalHost,quint16(callback.port()));
+        QVERIFY(socket.waitForConnected(5000));
+        auto request=QByteArray("GET /callback?error=access_denied&state=")+state+
+            " HTTP/1.1\r\nHost: 127.0.0.1:"+QByteArray::number(callback.port())+"\r\nConnection: close\r\n\r\n";
+        QVERIFY(socket.write(request)==request.size());
+        QTRY_VERIFY_WITH_TIMEOUT(socket.canReadLine(),5000);
+        QVERIFY(socket.readLine().startsWith("HTTP/1.1 200 "));
+        QTRY_VERIFY(!dialog.job && dialog.client->isEnabled());
+        QVERIFY(dialog.status->text().contains("已取消 Spotify 授权"));
+        QVERIFY(!dialog.expiry.isActive() && QSettings().allKeys().isEmpty());
+        // Verify a second attempt can be cancelled and its listener exits.
+        dialog.action->click();
+        QTRY_COMPARE_WITH_TIMEOUT(browserOpens,2,10000);
+        QPointer<QProcess> worker=dialog.job;
+        QVERIFY(worker);
+        dialog.close();
+        QTRY_VERIFY(!worker || worker->state()==QProcess::NotRunning);
+        QVERIFY(!dialog.job && QSettings().allKeys().isEmpty());
     }
     void keyboardAndQueue() {
         Window w;
