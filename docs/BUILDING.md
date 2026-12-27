@@ -76,7 +76,7 @@ python3 tests/mobile.py build-android/android-build/qingyin.apk
 
 ## HarmonyOS ARM64
 
-这是使用 Qt OHOS 平台插件、ArkTS 入口和系统多媒体后端的原生 HAP。构建主机为 Linux x64，使用 Qt 6.12.1 主机包、HarmonyOS 6.1.1 命令行工具、JDK 21、Ninja、Meson、pkg-config、Python 3、curl、tar 和 xz。主机 Qt 必须提供 `harmonydeployqt`、`moc`、`qsb`。根据本机安装位置调整前两行路径。
+这是使用 Qt OHOS 平台插件、ArkTS 入口和系统多媒体后端的原生 HAP。构建主机为 Linux x64，使用 Qt 6.12.1 主机包、HarmonyOS 6.1.1 命令行工具、JDK 21、Ninja、Meson、pkg-config、Python 3、curl、tar 和 xz。主机 Qt 必须提供 `harmonydeployqt`、`moc`、`qsb`。无桌面环境的 Ubuntu 24.04 也要安装 `libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3`，才能运行着色器工具。根据本机安装位置调整前两行路径。
 
 ```bash
 export QT_HOST_PATH="$HOME/Qt/6.12.1/gcc_64"
@@ -84,6 +84,7 @@ export DEVECO_TOOLS="$HOME/command-line-tools"
 export OHOS_SDK_ROOT="$DEVECO_TOOLS/sdk/default/openharmony"
 export QT_OHOS="$PWD/build-harmony-qt/Qt"
 export CMAKE_BUILD_PARALLEL_LEVEL=4
+"$QT_HOST_PATH/bin/qsb" --version
 bash ci/qt-harmony.sh
 bash ci/build-harmony.sh
 python3 tests/mobile.py build-harmony/qingyin-arm64-unsigned.hap
