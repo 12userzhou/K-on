@@ -1,0 +1,357 @@
+#include "window.hpp"
+#include "lyrics.hpp"
+#include <QJsonArray>
+#include <QRandomGenerator>
+#include <QScrollBar>
+#include <QSignalBlocker>
+
+namespace {
+QString qualityName(const QString &s) {
+    if(s=="standard") return "标准";
+    if(s=="lossless") return "无损";
+    if(s=="high") return "高品质";
+    return {};
+}
+}
+
+Obj Window::now() const {
+    return track>=0 && track<queue.rows.size()?queue.rows.at(track):Obj();
+}
+QString Window::status() const {
+    if(pausedSelection) return "Paused";
+    if(!media || media->source().isEmpty()) return "Stopped";
+    if(media->playbackState()==QMediaPlayer::PlayingState) return "Playing";
+    if(media->playbackState()==QMediaPlayer::PausedState) return "Paused";
+    return "Stopped";
+}
+qint64 Window::position() const {return media && !media->source().isEmpty() ? media->position() : 0;}
+qint64 Window::duration() const {
+    if(media && !media->source().isEmpty() && media->duration()>0) return media->duration();
+    return now()["seconds"].toInteger()*1000;
+}
+bool Window::canSeek() const {
+    return media && !media->source().isEmpty() && media->isSeekable() && duration()>0;
+}
+double Window::volumeValue() const {return volume->value()/100.;}
+void Window::setVolume(double v){if(qIsFinite(v)) volume->setValue(qRound(100*qBound(0.,v,1.)));}
+void Window::setMode(int id) {
+    playMode=qBound(0,id,3);
+    const QStringList modes={"order","loop","single","random"};
+    const QStringList names={"顺序播放","列表循环","单曲循环","随机播放"};
+    order->setIcon(glyph(modes[playMode],playMode?colors().accent:colors().second,18));
+    order->setToolTip(names[playMode]);order->setAccessibleName(names[playMode]);emit playerChanged();
+}
+void Window::activate(int i) {
+    const auto &v=queueView?queue:page;
+    if(i<0 || i>=v.rows.size()) return;
+    const Obj item=v.rows.at(i);
+    if(item["kind"]=="playlist") {
+        Page dest;dest.op="tracks";dest.provider=item["provider"].toString();
+        dest.viaLx=item["viaLx"].toBool();
+        dest.title=item["title"].toString();dest.item=item;navigate(dest);
+        return;
+    }
+    if(queueView && i==track && media && !media->source().isEmpty()) {toggle();return;}
+    if(!queueView) {
+#ifndef QINGYIN_LOCAL_ONLY
+        bridge.abort(moreJob);
+#endif
+        queueFailed=false;
+        stop();
+        queue=page;
+        track=-1;
+    }
+    selectTrack(i);
+}
+void Window::enqueue(int row) {
+    if(row<0 || row>=page.rows.size() || page.op=="library" || page.rows.at(row)["kind"]=="playlist") return;
+    const auto &item=page.rows.at(row);
+    for(const auto &o:queue.rows) if(rowKey(o)==rowKey(item)) {
+        showNotice("歌曲已在播放队列里。",1900);return;
+    }
+    queue.rows.append(item);updatePlayer();
+    showNotice(QString("已加入播放队列 · %1 首").arg(queue.rows.size()),1900);
+}
+void Window::removeFromQueue(int i) {
+    if(i<0 || i>=queue.rows.size()) return;
+    if(i==track) {stop();track=-1;}
+    if(i<track) --track;
+    queue.rows.removeAt(i);
+    if(queue.rows.isEmpty()) {
+#ifndef QINGYIN_LOCAL_ONLY
+        bridge.abort(moreJob);
+#endif
+        queue=Page{};
+    }
+    if(queueView) render();
+    updatePlayer();
+}
+void Window::showQueue(bool on) {
+    showLyrics(false);
+    if(on && !queueView) page.scroll=list->verticalScrollBar()->value();
+    queueView=on;
+    render(true);
+}
+void Window::stop() {
+    ++playSerial;
+    advanceAfterLoad.reset();
+    pausedSelection=false;
+#ifndef QINGYIN_LOCAL_ONLY
+    bridge.abort(playJob);
+#endif
+    if(media) {media->stop();media->setSource({});}
+    actualQuality.clear();
+    updatePlayer();
+}
+void Window::toggle() {
+    advanceAfterLoad.reset();
+    if(playJob) {stop();return;}
+    if(track<0) {
+        if(!queue.rows.empty()) selectTrack(0);
+        else if(!page.rows.empty() && page.op!="library") activate(qMax(0,list->currentRow()));
+#ifdef QINGYIN_LOCAL_ONLY
+        else openDialog();
+#else
+        else if(!accounts.contains(source) && page.op=="library") login(source);
+        else search->setFocus();
+#endif
+        return;
+    }
+    if(!media || media->source().isEmpty() || media->mediaStatus()==QMediaPlayer::InvalidMedia) {loadCurrent();return;}
+    if(media->isPlaying()) media->pause();
+    else media->play();
+}
+void Window::seek(qint64 value) {
+    if(!canSeek()) return;
+    value=qBound<qint64>(0,value,duration());media->setPosition(value);emit seeked(value);
+}
+#ifndef QINGYIN_LOCAL_ONLY
+void Window::expandQueue() {
+    if(moreJob || queue.next<0) return;
+    queueFailed=false;
+    auto q=pageArgs(queue,queue.next);
+    moreJob=bridge.request(q,[this,auth=q["auth"].toObject()](const Obj &r){
+        moreJob=nullptr;
+        const auto provider=queue.provider;
+        if(expireLogin(provider,r,auth)) return;
+        queueFailed=!r["ok"].toBool();
+        if(queueFailed) showNotice(Bridge::errorText(r,queue.provider));
+        else appendPage(queue,r);
+        if(queueView) render();
+        if(advanceAfterLoad && !queueFailed && track>=0) {
+            if(track+1<queue.rows.size()) {
+                selectTrack(track+1,*advanceAfterLoad);
+                return;
+            }
+            if(queue.next>0) {expandQueue();return;}
+            if(playMode==1) {selectTrack(0,*advanceAfterLoad);return;}
+        }
+        advanceAfterLoad.reset();
+        updatePlayer();
+    });
+    if(queueView) render();
+}
+#endif
+void Window::changeTrack(int delta,Advance cause) {
+    const auto n=int(queue.rows.size());if(!n) return;
+    const bool automatic=cause==Advance::Automatic;
+    auto state=QMediaPlayer::PlayingState;
+    if(cause==Advance::Remote && !playJob) {
+        if(status()=="Paused") state=QMediaPlayer::PausedState;
+        else if(status()=="Stopped") state=QMediaPlayer::StoppedState;
+    }
+    int target=track;
+    if(track<0) target=0;
+    else if(playMode==3 && n>1) {
+        target=(track+1+QRandomGenerator::global()->bounded(n-1))%n;
+    } else if(!(automatic && playMode==2)) {
+#ifndef QINGYIN_LOCAL_ONLY
+        if(track+delta>=n && queue.next>0) {
+            // A scroll may already be fetching this page when a track ends.
+            advanceAfterLoad=state;
+            expandQueue();
+            return;
+        }
+#endif
+        if(automatic && playMode==0 && track+delta>=n) {stop();return;}
+        target=(track+delta+n)%n;
+    }
+    const bool restarting=automatic && target==track;
+    selectTrack(target,state);
+    // When the same track loops the track id stays the same. MPRIS
+    // controllers extrapolate Position until they receive a discontinuity.
+    if(restarting) emit seeked(0);
+}
+void Window::selectTrack(int index,QMediaPlayer::PlaybackState state) {
+    if(index<0 || index>=queue.rows.size()) return;
+    stop();
+    if(track!=index) ++trackSerial;
+    track=index;
+    if(queueView && track<list->count()) list->scrollToItem(list->item(track));
+    // Remote skips while stopped or paused must not start playback or prompt for login.
+    pausedSelection=state==QMediaPlayer::PausedState;
+    if(state==QMediaPlayer::StoppedState || (pausedSelection && now()["provider"]!="local")) {
+        updatePlayer();
+        return;
+    }
+    loadCurrent();
+}
+void Window::loadCurrent() {
+    const Obj item=now();
+    if(item.isEmpty()) return;
+    const auto p=item["provider"].toString();
+    ++playSerial;
+    showNotice("");
+    const bool paused=pausedSelection && p=="local";
+    pausedSelection=false;
+    if(p=="local") {
+        const auto path=item["id"].toString();
+        if(item["document"].toBool()) {
+            const QUrl uri(path,QUrl::StrictMode);
+            if(!uri.isValid() || uri.scheme()!="content" || uri.host().isEmpty()) {
+                failPlayback("无法打开所选音频。");return;
+            }
+            startMedia(uri,paused);
+        } else startMedia(QUrl::fromLocalFile(path),paused);
+        return;
+    }
+#ifndef QINGYIN_LOCAL_ONLY
+    const auto serial=playSerial;
+    const bool viaLx=item["viaLx"].toBool();
+    const auto script=selectedScript(p,viaLx);
+    if(viaLx && script.isNull()) {
+        failPlayback("当前 LX Music 音源不支持此曲库，请切换到兼容的音源。");
+        return;
+    }
+    if(script.isNull() && !supportsLogin(p)) {
+        updatePlayer();
+        showNotice("在官网窗口使用会员账号收听，或在「更多」中选择已授权的 LX 音源。");
+        return;
+    }
+    if(script.isNull() && !accounts.contains(p)) {
+        updatePlayer();
+        login(p,[this,serial]{if(serial==playSerial) loadCurrent();});
+        return;
+    }
+    if(!script.isNull() && script.isEmpty()) {
+        failPlayback("自定义音源文件已丢失或被更改，请在「更多」里重新导入。");return;
+    }
+    Obj q=script.isNull()?args(p,"audio"):Obj{{"op","lx-audio"},{"provider",p},{"script",script}};
+    if(script.isNull()) q["item"]=item;
+    else {
+        // Keep provider-specific session fields out of the script worker's pipe.
+        Obj song;
+        for(const auto field:{"provider","id","title","artist","album","albumId","seconds",
+                              "audioId","songId","mediaId","contentId"}) {
+            const auto value=item.value(field);
+            if(value.isString() || value.isDouble()) song[field]=value;
+        }
+        q["item"]=song;
+    }
+    q["quality"]=quality;
+    playJob=bridge.request(q,[this,p,serial,auth=q.value("auth").toObject(),custom=!script.isNull()](const Obj &r){
+        if(playSerial!=serial) return;
+        playJob=nullptr;
+        if(expireLogin(p,r,auth)) return;
+        if(!r["ok"].toBool()) {failPlayback(Bridge::errorText(r,p));return;}
+        const QUrl url(r["url"].toString(),QUrl::StrictMode);
+        if(!url.isValid() || (url.scheme()!="https" && (custom || url.scheme()!="http")) ||
+           url.host().isEmpty() || !url.userInfo().isEmpty()) {
+            failPlayback("平台没有给出可用的音频。");return;
+        }
+        actualQuality=qualityName(r["quality"].toString());
+        if(r["custom"].toBool()) actualQuality="LX · "+actualQuality;
+        startMedia(url);
+    });
+    updatePlayer();
+#endif
+}
+void Window::startMedia(QUrl url,bool paused) {
+    if(!out) {
+        out=new QAudioOutput(this);
+        out->setVolume(volumeValue());
+    }
+    if(!media) {
+        media=new QMediaPlayer(this);
+        media->setAudioOutput(out);
+        media->setVideoOutput(nullptr);
+        connect(media,&QMediaPlayer::positionChanged,this,[this]{updateClock();});
+        connect(media,&QMediaPlayer::durationChanged,this,[this]{updateClock();emit playerChanged();});
+        connect(media,&QMediaPlayer::seekableChanged,this,[this]{updateClock();emit playerChanged();});
+        connect(media,&QMediaPlayer::metaDataChanged,this,[this]{updateLyrics();emit playerChanged();});
+        connect(media,&QMediaPlayer::playbackStateChanged,this,[this]{updatePlayer();});
+        connect(media,&QMediaPlayer::mediaStatusChanged,this,[this](QMediaPlayer::MediaStatus s){
+            if(s==QMediaPlayer::EndOfMedia) {
+                const auto serial=playSerial;
+                QTimer::singleShot(0,this,[this,serial]{
+                    if(playSerial==serial && media->mediaStatus()==QMediaPlayer::EndOfMedia) changeTrack(1,Advance::Automatic);
+                });
+            }
+            updatePlayer();
+        });
+        connect(media,&QMediaPlayer::errorOccurred,this,[this](QMediaPlayer::Error e,const QString &){
+            if(e==QMediaPlayer::NoError || media->source().isEmpty()) return;
+            auto serial=playSerial;
+            auto reason=now()["provider"]=="local"?QString("无法打开本地音频，请检查文件和格式。"):
+                         QString("音频无法播放。请检查网络或降低音质，平台加密格式不受支持。");
+            QTimer::singleShot(0,this,[this,serial,reason]{if(serial==playSerial) failPlayback(reason);});
+        });
+    }
+    media->setSource(url);
+    if(paused) media->pause();
+    else media->play();
+    updatePlayer();
+}
+void Window::failPlayback(const QString &why) {
+    stop();
+    showNotice(why,12000);
+}
+void Window::refreshActive() {
+    delegate->active=track<0 ? QString() : rowKey(now());
+    delegate->playing=status()=="Playing";delegate->isQueue=queueView;
+    list->viewport()->update();
+}
+void Window::updateClock() {
+    if(nowPlaying->isChecked() && lyricsPage) lyricsPage->sync(position());
+    if(dragging) return;
+    const qint64 d=duration(), t=position();
+    progress->setEnabled(canSeek());
+    progress->setValue(d>0 ? int(10000*t/d):0);
+    time->setText(stamp(t)+" / "+stamp(d));
+}
+void Window::updateCard() {
+    Obj item=now();
+    QString main="未在播放", sub="可拖入本地音乐";
+    if(source=="local") sub="选择本地音频";
+    if(!item.isEmpty()) {
+        main=item["title"].toString();
+        auto p=item["provider"].toString();
+        QStringList parts;
+        if(playJob || (media && media->mediaStatus()==QMediaPlayer::LoadingMedia)) parts<<"连接中…";
+        if(item["viaLx"].toBool()) parts<<"LX Music";
+        parts<<nameOf(p);
+        if(p!="local" && !actualQuality.isEmpty()) parts<<actualQuality;
+        if(p!="local" && !item["artist"].toString().isEmpty()) parts<<item["artist"].toString();
+        if(p=="local" && !item["album"].toString().isEmpty()) parts<<item["album"].toString();
+        sub=parts.join(" · ");
+    } else if(!queue.rows.isEmpty()) sub=QString("播放队列 · %1 首").arg(queue.rows.size());
+    const int available=qMax(38,nowPlaying->width()-(source=="local"?80:40));
+    title->setText(title->fontMetrics().elidedText(main,Qt::ElideRight,available));
+    detail->setText(detail->fontMetrics().elidedText(sub,Qt::ElideRight,available));
+    nowPlaying->setToolTip((main+"\n"+sub+(item.isEmpty()?QString():"\n点击切换歌词   Ctrl+I")).toHtmlEscaped());
+}
+void Window::updatePlayer() {
+    const auto c=colors();
+    nowPlaying->setEnabled(!now().isEmpty());
+    if(source=="local") nowPlaying->setVisible(!now().isEmpty());
+    updateCard();
+    updateLyrics();
+    if(qualityButton) qualityButton->setText(qualityName(quality));
+    const bool pause=playJob || status()=="Playing";
+    play->setIcon(glyph(pause?"pause":"play","#ffffff",22));
+    play->setAccessibleName(playJob?"取消加载":pause?"暂停":"播放");
+    previous->setEnabled(!queue.rows.empty());next->setEnabled(!queue.rows.empty());
+    queueButton->setToolTip(QString("播放队列 · %1 首   Ctrl+L").arg(queue.rows.size()));
+    mute->setIcon(glyph(volume->value()?"volume":"mute",c.second));
+    updateClock();refreshActive();emit playerChanged();
+}

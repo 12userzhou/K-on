@@ -1,0 +1,10 @@
+{
+  "apiType": "stageMode",
+  "buildOption": {
+    "externalNativeOptions": {
+      "path": "./src/main/cpp/CMakeLists.txt",
+      "abiFilters": ["@OHOS_ARCH@"]
+    }
+  },
+  "targets": [{"name": "default"}]
+}

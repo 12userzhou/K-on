@@ -1,0 +1,96 @@
+# 轻音构建指南
+
+在项目根目录执行以下命令。各平台用独立的构建目录。完整的工具安装和制品检查步骤见 [GitHub Actions 工作流](../.github/workflows/build.yml)。`main` 分支推送、拉取请求和手动触发均会运行构建。工作流只读仓库内容，制品保留七天，移动制品不包含签名。
+
+## 共同要求
+
+- CMake 3.21 或更新版本、C++17、Qt Widgets、Multimedia、Svg。桌面 Qt 最低 6.6。测试需要 Qt Test。Qt 的多媒体和平台插件必须与目标运行库版本一致。
+- 桌面联网版使用 Node.js 24 或更新版本。首次构建和锁文件变化后在配置 CMake 前运行 `npm --prefix service ci --ignore-scripts --no-fund --no-audit`。保留锁文件引用的 `service/vendor/KuGouMusicApi-v1.6.3.tgz`。无需执行依赖包的安装脚本。
+- `QINGYIN_NODE_EXECUTABLE` 指定测试使用的 Node.js。播放器只查找 Linux 的 `/usr/bin/node`，或 Windows 程序旁的 `node.exe` 和 `Program Files/nodejs/node.exe`。从安装目录运行时保留 `bin`、`share` 和平台插件的相对位置。
+- `QINGYIN_LOCAL_ONLY=ON` 只构建本地音频、队列和歌词，可省略 npm 步骤。移动平台自动使用此设置。桌面本地版使用同样的紧凑界面，可检查窄屏和触控操作。
+
+## Linux
+
+常规安装见 [README](../README.md)。完整构建建议确认存在 `qingyin-login`、`qingyin-spotify`、`qingyin` 三个文件和下列五组测试。
+
+| CTest 组 | 覆盖范围 |
+| --- | --- |
+| `local` | 自生成静音音频、LRC 解析、歌词定位、手动文件和快捷键 |
+| `window` | 模拟登录、独立 Spotify 窗口、LX 音源管理、搜索、分页、队列和取消 |
+| `providers` | 模拟接口、平台限制、脚本隔离、HTTPS 链接导入和匿名歌词 |
+| `spotify` | 真实回环 HTTP 回调、模拟授权服务器、PKCE 和最小资料返回 |
+| `mpris` | 独立 D-Bus、播放控制、元数据、多实例和退出 |
+
+`QINGYIN_WEB_LOGIN=OFF` 可关闭官网组件。未找到 WebEngineWidgets 时也会关闭它。关闭 `QINGYIN_MPRIS` 和 `QINGYIN_KEYRING` 可去掉会话 D-Bus 和密钥环依赖。MPRIS 测试还需要 dbus-run-session、Python dbus 和 gi。安装 playerctl 可以附带验证命令行控制。纯本地版只注册 `local`。
+
+```bash
+cmake -S . -B build-local -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DQINGYIN_LOCAL_ONLY=ON
+cmake --build build-local --parallel 4
+ctest --test-dir build-local --output-on-failure --no-tests=error
+
+# 以下命令使用已完成的 Linux 完整版构建
+desktop-file-validate assets/qingyin.desktop
+cmake --install build --prefix "$PWD/build/stage"
+/usr/bin/python3 tests/desktop.py "$PWD/build/stage"
+/usr/bin/python3 tests/mpris.py "$PWD/build/stage/bin/qingyin"
+```
+
+Linux 构建包保留桌面入口、图标和服务依赖。目标系统仍需可用的 Qt 运行库、平台及多媒体插件，以及符合版本要求的 Node.js。跨发行版建议重新从源码构建。
+
+## Windows x64
+
+示例使用 PowerShell、Visual Studio 2022 的 C++ 桌面工作负载、Qt 6.10.3 MSVC 2022 x64 和 Node.js 24。确保 Qt 已安装 Multimedia 和 ShaderTools。
+
+```powershell
+$qt = 'C:/Qt/6.10.3/msvc2022_64'
+$env:PATH = "$qt/bin;$env:PATH"
+$node = (Get-Command node.exe).Source
+npm.cmd --prefix service ci --ignore-scripts --no-fund --no-audit
+cmake -S . -B build-win -G "Visual Studio 17 2022" -A x64 "-DCMAKE_PREFIX_PATH=$qt" -DBUILD_TESTING=ON "-DQINGYIN_NODE_EXECUTABLE=$node"
+cmake --build build-win --config Release --parallel 4
+ctest --test-dir build-win -C Release --output-on-failure --no-tests=error
+cmake --install build-win --config Release --prefix "$PWD/stage"
+```
+
+安装阶段运行 Qt 部署工具。请检查 `bin/qt.conf`、`plugins/platforms/qwindows.dll`、`plugins/multimedia`、配套的 FFmpeg 库和 Visual C++ 运行库。使用 `stage/bin/qingyin.exe` 启动。在打包 Node.js 时，需要同时保存对应版本的许可，详见工作流。Windows 的 CTest 有四组，仅 Linux 官网组件相关的界面用例会跳过。MinGW 构建须使用与目标 Qt 匹配的编译器运行库。
+
+## Android ARM64
+
+示例使用 Linux 主机、JDK 21、Android SDK 平台 36、Build Tools 36.0.0、NDK 27.2.12479018、Qt 6.10.3 的 Linux 和 Android arm64-v8a 套件。配置好 `JAVA_HOME`、`ANDROID_HOME` 和 `PATH`。Qt Android 需包含 Svg、Multimedia、ShaderTools，主机 Qt 需包含 ShaderTools。
+
+```bash
+export ANDROID_SDK_ROOT="$ANDROID_HOME"
+export ANDROID_NDK_ROOT="$ANDROID_HOME/ndk/27.2.12479018"
+qt="$HOME/Qt/6.10.3"
+"$qt/android_arm64_v8a/bin/qt-cmake" -S . -B build-android -G Ninja \
+  -DQT_HOST_PATH="$qt/gcc_64" -DANDROID_SDK_ROOT="$ANDROID_SDK_ROOT" \
+  -DANDROID_NDK_ROOT="$ANDROID_NDK_ROOT" -DANDROID_ABI=arm64-v8a \
+  -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
+cmake --build build-android --target apk --parallel 4
+python3 tests/mobile.py build-android/android-build/qingyin.apk
+```
+
+`build-android/android-build/qingyin.apk` 是未签名发布包。调试模拟器可使用匹配的 Android x86_64 Qt 套件、`-DANDROID_ABI=x86_64` 和 `-DCMAKE_BUILD_TYPE=Debug`，另建目录。不要把调试密钥、调试包或本机配置纳入发布。
+
+## HarmonyOS ARM64
+
+这是使用 Qt OHOS 平台插件、ArkTS 入口和系统多媒体后端的原生 HAP。构建主机为 Linux x64，使用 Qt 6.12.1 主机包、HarmonyOS 6.1.1 命令行工具、JDK 21、Ninja、Meson、pkg-config、Python 3、curl、tar 和 xz。主机 Qt 必须提供 `harmonydeployqt`、`moc`、`qsb`。根据本机安装位置调整前两行路径。
+
+```bash
+export QT_HOST_PATH="$HOME/Qt/6.12.1/gcc_64"
+export DEVECO_TOOLS="$HOME/command-line-tools"
+export OHOS_SDK_ROOT="$DEVECO_TOOLS/sdk/default/openharmony"
+export QT_OHOS="$PWD/build-harmony-qt/Qt"
+export CMAKE_BUILD_PARALLEL_LEVEL=4
+bash ci/qt-harmony.sh
+bash ci/build-harmony.sh
+python3 tests/mobile.py build-harmony/qingyin-arm64-unsigned.hap
+```
+
+第一个脚本按 SHA-256 校验源归档，构建 Qt、Svg、ShaderTools、多媒体和必要的字体依赖。已有对应目标 Qt 时可跳过，调整 `QT_OHOS`。第二个脚本调用 `harmonydeployqt`、`ohpm` 和 `hvigorw`，生成 `build-harmony/qingyin-arm64-unsigned.hap`。首次构建需要下载依赖。CI 通过 SDL 项目提供的镜像下载命令行工具并核对校验值。本机构建可使用自己的 DevEco 命令行工具。目标手机、平板或二合一设备需与生成包标注的 API 版本兼容。
+
+## 制品核验与设备测试
+
+`tests/mobile.py` 对实际 ARM64 发布包检查 ZIP 完整性、应用标识、入口、ELF 架构、多媒体插件和合并后的权限清单。AndroidX 自用的签名保护权限允许存在。移动本地版不要求网络、麦克风、相机或共享存储读写权限。按工作流调用 `ci/notices.py` 可打包目标 Qt 对应的声明和清单。签名、商店发布和真机测试独立完成，签名材料始终留在发布方控制的环境中。
+
+手工检查时仅需自制静音 WAV 和几行自写时间标签。用系统文件选择器选择音频，检查进度，点底部曲名打开歌词，选择 LRC，暂停并点另一行核对定位，再旋转屏幕、打开队列和逐级返回。验证暂停状态、选中曲目和位置保持一致。使用真实账号时只在本人设备和官方页面完成授权，不要将验证材料或完整地址放入日志、截图、工单或仓库。

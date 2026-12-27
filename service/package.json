@@ -1,0 +1,19 @@
+{
+  "name": "qingyin-providers",
+  "version": "1.0.0",
+  "private": true,
+  "engines": {
+    "node": ">=24"
+  },
+  "dependencies": {
+    "@jitl/quickjs-wasmfile-release-sync": "0.32.0",
+    "bodian-music-api": "0.1.2",
+    "ipaddr.js": "2.5.0",
+    "json5": "2.2.3",
+    "kugoumusicapi": "file:vendor/KuGouMusicApi-v1.6.3.tgz",
+    "migu-api-enhanced": "2.28.3",
+    "qqmusic-api-enhanced": "1.0.11",
+    "qrcode": "1.5.4",
+    "quickjs-emscripten-core": "0.32.0"
+  }
+}

@@ -1,0 +1,200 @@
+name: Build Qingyin
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  QT_VERSION: '6.10.3'
+  AQT_VERSION: '3.3.0'
+
+jobs:
+  desktop:
+    name: '${{ matrix.name }}'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Linux, os: ubuntu-24.04 }
+          - { name: Windows, os: windows-2022 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - run: python -m pip install "aqtinstall==${{ env.AQT_VERSION }}"
+      - run: npm --prefix service ci --ignore-scripts --no-fund --no-audit
+      - name: Build and test Linux with web sign-in and media controls
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libgl1-mesa-dev libxkbcommon-dev libxcb-cursor0 \
+            libpulse0 libasound2t64 libnss3 libxcomposite1 libxrandr2 libxtst6 libxdamage1 \
+            libxkbcommon-x11-0 libgbm1 libxshmfence1 fonts-noto-cjk desktop-file-utils \
+            dbus-daemon python3-gi python3-dbus playerctl
+          aqt install-qt linux desktop "$QT_VERSION" linux_gcc_64 -O "$RUNNER_TEMP/Qt" \
+            -m qtwebengine qtwebchannel qtpositioning qtmultimedia qtshadertools
+          qt="$RUNNER_TEMP/Qt/$QT_VERSION/gcc_64"
+          export LD_LIBRARY_PATH="$qt/lib"
+          "$qt/bin/qt-cmake" -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DBUILD_TESTING=ON -DQINGYIN_WEB_LOGIN=ON -DQINGYIN_NODE_EXECUTABLE="$(command -v node)"
+          cmake --build build --parallel 3
+          test -x build/qingyin-login
+          ctest --test-dir build -N | grep 'mpris'
+          ctest --test-dir build --output-on-failure --no-tests=error
+          desktop-file-validate assets/qingyin.desktop
+          cmake --install build --prefix "$PWD/stage"
+          /usr/bin/python3 tests/desktop.py "$PWD/stage"
+          tar -C stage -czf qingyin-linux-x64.tar.gz .
+      - name: Test the mobile layout on Linux
+        if: runner.os == 'Linux'
+        run: |
+          qt="$RUNNER_TEMP/Qt/$QT_VERSION/gcc_64"
+          "$qt/bin/qt-cmake" -S . -B build-local -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DBUILD_TESTING=ON -DQINGYIN_LOCAL_ONLY=ON
+          cmake --build build-local --parallel 3
+          ctest --test-dir build-local --output-on-failure --no-tests=error
+      - name: Build, test and deploy Windows x64
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          aqt install-qt windows desktop $env:QT_VERSION win64_msvc2022_64 -O "$env:RUNNER_TEMP\Qt" -m qtmultimedia qtshadertools
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $qt = "$env:RUNNER_TEMP\Qt\$env:QT_VERSION\msvc2022_64"
+          $env:PATH = "$qt\bin;$env:PATH"
+          $node = (Get-Command node.exe).Source
+          cmake -S . -B build -G "Visual Studio 17 2022" -A x64 "-DCMAKE_PREFIX_PATH=$qt" -DBUILD_TESTING=ON "-DQINGYIN_NODE_EXECUTABLE=$node"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --build build --config Release --parallel 3
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ctest --test-dir build -C Release --output-on-failure --no-tests=error
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --install build --config Release --prefix "$PWD/stage"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          foreach ($file in @('bin/qingyin.exe','bin/qingyin-spotify.exe','bin/Qt6Multimedia.dll','bin/qt.conf','plugins/platforms/qwindows.dll','plugins/multimedia/ffmpegmediaplugin.dll','share/qingyin/service/worker.cjs')) {
+            if (!(Test-Path "stage/$file")) { throw "Missing $file" }
+          }
+          Copy-Item $node stage/bin/node.exe
+          $notice = Join-Path (Split-Path $node) 'LICENSE'
+          $target = 'stage/share/licenses/qingyin/Node-LICENSE.txt'
+          if (Test-Path $notice) {
+            Copy-Item $notice $target
+          } else {
+            $version = & $node --version
+            Invoke-WebRequest "https://raw.githubusercontent.com/nodejs/node/$version/LICENSE" -OutFile $target
+          }
+          python ci/notices.py "$qt" stage/share/licenses/qingyin/Qt-notices.zip
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Compress-Archive -Path stage/* -DestinationPath qingyin-windows-x64.zip
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: qingyin-${{ matrix.name }}-x64
+          path: |
+            qingyin-linux-x64.tar.gz
+            qingyin-windows-x64.zip
+          if-no-files-found: error
+          retention-days: 7
+
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Build and verify unsigned local player
+        run: |
+          python -m pip install "aqtinstall==$AQT_VERSION" ninja
+          export ANDROID_NDK_ROOT="$ANDROID_HOME/ndk/27.2.12479018"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            'platforms;android-36' 'build-tools;36.0.0' 'ndk;27.2.12479018'
+          qt="$RUNNER_TEMP/Qt/$QT_VERSION"
+          aqt install-qt linux desktop "$QT_VERSION" linux_gcc_64 -O "$RUNNER_TEMP/Qt" \
+            --archives qtbase icu -m qtshadertools
+          aqt install-qt all_os android "$QT_VERSION" android_arm64_v8a -O "$RUNNER_TEMP/Qt" \
+            --archives qtbase qtsvg -m qtmultimedia qtshadertools
+          "$qt/android_arm64_v8a/bin/qt-cmake" -S . -B build-android -G Ninja \
+            -DQT_HOST_PATH="$qt/gcc_64" -DANDROID_SDK_ROOT="$ANDROID_HOME" \
+            -DANDROID_NDK_ROOT="$ANDROID_NDK_ROOT" -DANDROID_ABI=arm64-v8a \
+            -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
+          cmake --build build-android --target apk --parallel 3
+          python tests/mobile.py build-android/android-build/qingyin.apk
+          cp build-android/android-build/qingyin.apk qingyin-arm64-unsigned.apk
+          python ci/notices.py "$qt/android_arm64_v8a" android-notices.zip
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: qingyin-Android-arm64-unsigned
+          path: |
+            qingyin-arm64-unsigned.apk
+            android-notices.zip
+          if-no-files-found: error
+          retention-days: 7
+
+  harmonyos:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      CMAKE_BUILD_PARALLEL_LEVEL: '4'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Prepare Qt host and HarmonyOS 6.1.1 SDK
+        run: |
+          python -m pip install "aqtinstall==$AQT_VERSION" ninja meson
+          aqt install-qt linux desktop 6.12.1 linux_gcc_64 -O "$RUNNER_TEMP/Qt" \
+            --archives qtbase icu -m qtshadertools
+          cd "$RUNNER_TEMP"
+          curl -fLsS --retry 3 --retry-all-errors --continue-at - --proto '=https' -o tools.zip \
+            https://libsdl.org/harmonyos-devtools/commandline-tools-linux-x64-6.1.1.280.zip
+          echo 'b9caf7b73c541b90e6c8f3c7c3de7f2bea9b35e41e80cd3525f2f759ebf16cf4  tools.zip' | sha256sum -c -
+          unzip -q tools.zip
+          rm tools.zip
+          echo "DEVECO_TOOLS=$RUNNER_TEMP/command-line-tools" >> "$GITHUB_ENV"
+          echo "QT_HOST_PATH=$RUNNER_TEMP/Qt/6.12.1/gcc_64" >> "$GITHUB_ENV"
+      - name: Cross-compile Qt for HarmonyOS and package the local player
+        run: |
+          export OHOS_SDK_ROOT="$DEVECO_TOOLS/sdk/default/openharmony"
+          export QT_OHOS="$PWD/build-harmony-qt/Qt"
+          bash ci/qt-harmony.sh
+          bash ci/build-harmony.sh
+          python ci/notices.py "$QT_OHOS" build-harmony/harmonyos-notices.zip --harmony build-harmony-qt/src
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: qingyin-HarmonyOS-arm64-unsigned
+          path: |
+            build-harmony/qingyin-arm64-unsigned.hap
+            build-harmony/harmonyos-notices.zip
+          if-no-files-found: error
+          retention-days: 7
