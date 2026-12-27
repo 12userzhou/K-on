@@ -52,7 +52,7 @@ ctest --test-dir build-win -C Release --output-on-failure --no-tests=error
 cmake --install build-win --config Release --prefix "$PWD/stage"
 ```
 
-安装阶段运行 Qt 部署工具。请检查 `bin/qt.conf`、`plugins/platforms/qwindows.dll`、`plugins/multimedia`、配套的 FFmpeg 库和 Visual C++ 运行库。使用 `stage/bin/qingyin.exe` 启动。在打包 Node.js 时，需要同时保存对应版本的许可，详见工作流。Windows 的 CTest 有四组，仅 Linux 官网组件相关的界面用例会跳过。MinGW 构建须使用与目标 Qt 匹配的编译器运行库。
+安装阶段运行 Qt 部署工具。MSVC 构建使用 CMake 的 `InstallRequiredSystemLibraries` 将 Visual C++ 运行库部署到 `bin`。请检查 `bin/qt.conf`、`plugins/platforms/qwindows.dll`、`plugins/multimedia`、配套的 FFmpeg 库和 Visual C++ 运行库。使用 `stage/bin/qingyin.exe` 启动。在打包 Node.js 时，需要同时保存对应版本的许可，详见工作流。Windows 的 CTest 有四组，仅 Linux 官网组件相关的界面用例会跳过。MinGW 构建须使用与目标 Qt 匹配的编译器运行库。
 
 Windows 工作流还会解压最终的 ZIP，在独立步骤中使用包内的 Qt、Node.js 和服务脚本检查本地播放、音源和 Spotify 回环授权。测试程序、Qt Test 和离屏插件只加到临时验证目录。授权测试拦截浏览器打开动作，由本机回送拒绝结果，全程不使用真实账号。
 
@@ -90,6 +90,8 @@ python3 tests/mobile.py build-harmony/qingyin-arm64-unsigned.hap
 ```
 
 第一个脚本按 SHA-256 校验源归档，构建 Qt、Svg、ShaderTools、多媒体和必要的字体依赖。已有对应目标 Qt 时可跳过，调整 `QT_OHOS`。第二个脚本调用 `harmonydeployqt`、`ohpm` 和 `hvigorw`，生成 `build-harmony/qingyin-arm64-unsigned.hap`。首次构建需要下载依赖。CI 通过 SDL 项目提供的镜像下载命令行工具并核对校验值。本机构建可使用自己的 DevEco 命令行工具。目标手机、平板或二合一设备需与生成包标注的 API 版本兼容。
+
+Actions 只缓存鸿蒙的目标 Qt、编译依赖和许可归档。Qt 或 SDK 版本、依赖构建脚本、许可收集脚本和项目许可声明的变化会使缓存失效。每次运行都重新构建并检查轻音 HAP。缓存中没有设备签名、SDK、应用成品或用户配置。
 
 ## 制品核验与设备测试
 

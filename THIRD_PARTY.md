@@ -21,7 +21,7 @@
 - QQ 音乐依赖的 `THIRD_PARTY_NOTICES.md` 和 `LICENSES/Apache-2.0.txt` 说明其包含的 LX Music 桌面版代码。轻音的脚本适配参考 [LX Music 桌面版文档](https://lxmusic.toside.cn/desktop/custom-source)，不附带第三方播放音源。
 - 安装后各包的原始声明在 `share/qingyin/service/node_modules/<包名>/` 下，文件为 LICENSE、NOTICE、LICENSES 或 README 的 License 小节。agent-base、https-proxy-agent 的声明位于 README.md，cookie-signature 位于 Readme.md。
 - Linux 使用系统的 Qt、Qt WebEngine、Chromium、多媒体后端、Node.js 和桌面工具。请参照发行版所安装版本的版权和许可文件。
-- Windows 包含 Qt 动态库、Qt 多媒体插件及配套 FFmpeg，随附 Node.js 时保留 `Node-LICENSE.txt`。本地 MinGW 构建还附带 GCC 运行库及 MinGW-w64 的声明。Spotify 登录使用 Node.js 标准库和官方授权端点，不包含 Spotify 播放 SDK。
+- Windows 包含 Qt 动态库、Qt 多媒体插件及配套 FFmpeg，随附 Node.js 时保留 `Node-LICENSE.txt`。MSVC 构建附带 Microsoft Visual C++ 可再发行运行库，适用 Microsoft 的许可条款。本地 MinGW 构建附带 GCC 运行库及 MinGW-w64 的声明。Spotify 登录使用 Node.js 标准库和官方授权端点，不包含 Spotify 播放 SDK。
 - Android 的 APK 使用 Qt Android 运行库、AndroidX 和 Qt 多媒体插件。HarmonyOS 的 HAP 使用 Qt 的 ArkTS 模板、平台插件和系统多媒体后端。两种移动包均不分发桌面 Node.js 依赖。
 - `ci/notices.py` 从匹配版本的 Qt 源码和目标安装目录收集许可文本、第三方声明和组件清单。Windows 包内附 `Qt-notices.zip`，移动包另附相应的 notices 压缩包。Qt 源码和构建说明可从 [Qt 官方归档](https://download.qt.io/official_releases/qt/) 获取。FFmpeg 版本与源地址见对应 Qt Multimedia 清单。
 - HarmonyOS 的 Qt 构建还使用 FreeType 2.15.0、Expat 2.11.0、Fontconfig 2.16.0 和 node-addon-api 8.9.2 的头文件。来源和校验值见 `ci/qt-harmony.sh`，许可与署名随构建记录提供。此软件的部分内容使用 FreeType 项目成果，版权归 The FreeType Project 作者所有。
