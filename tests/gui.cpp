@@ -991,6 +991,38 @@ private slots:
         w.resize(650,400);
         QTRY_VERIFY(w.loginButton->width()>=w.loginButton->sizeHint().width());
     }
+    void lxCatalogIdentity() {
+        Page catalog;
+        catalog.provider="kg";
+        catalog.op="search";
+        catalog.query="测试";
+        catalog.viaLx=true;
+        QString temporary;
+        {
+            Window w;
+            const auto first=w.pageArgs(catalog,0);
+            temporary=first["device"].toString();
+            QVERIFY(temporary.size()==32 && !first.contains("auth"));
+            QVERIFY(!w.settings.contains("kg/device"));
+
+            // Signing in must not attach the account, or its device, to
+            // an anonymous result page already in the playback queue.
+            w.accounts["kg"]={{"session",Obj{{"valid",true}}}};
+            const auto account=w.args("kg","search");
+            QVERIFY(account.contains("auth") && account["device"].toString()!=temporary);
+            const auto next=w.pageArgs(catalog,20);
+            QVERIFY(!next.contains("auth") && next["device"].toString()==temporary);
+            QVERIFY(w.settings.value("kg/device").toString()==account["device"].toString());
+            auto other=catalog;
+            other.provider="kugou";
+            const auto second=w.pageArgs(other,0);
+            QVERIFY(second["device"].toString().size()==32 && second["device"].toString()!=temporary);
+            QVERIFY(!w.settings.contains("kugou/device"));
+            QVERIFY(w.pageArgs(catalog,40)["device"].toString()==temporary);
+        }
+        Window reopened;
+        QVERIFY(reopened.pageArgs(catalog,0)["device"].toString()!=temporary);
+    }
     void lxQueueSurvivesAccountChange() {
         Window w;
         simulate(w);

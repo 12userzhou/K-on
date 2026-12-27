@@ -67,6 +67,7 @@ private:
     QSettings settings;
 #ifndef QINGYIN_LOCAL_ONLY
     Bridge bridge;
+    QHash<QString,QString> lxCatalogDevices;
 #endif
     QHash<QString, Obj> accounts;
     QSet<QString> expiredAccounts;

@@ -635,8 +635,13 @@ void Window::goBack() {
 }
 #ifndef QINGYIN_LOCAL_ONLY
 Obj Window::pageArgs(const Page &dest,int offset) {
-    auto q=dest.viaLx ? Obj{{"provider",dest.provider},{"op",dest.op},{"device",deviceId(dest.provider)}} :
-                        args(dest.provider,dest.op);
+    Obj q;
+    if(dest.viaLx) {
+        // Keep catalog pagination stable without reusing a signed-in device.
+        auto &device=lxCatalogDevices[dest.provider];
+        if(device.isEmpty()) device=QUuid::createUuid().toString(QUuid::Id128);
+        q={{"provider",dest.provider},{"op",dest.op},{"device",device}};
+    } else q=args(dest.provider,dest.op);
     q["offset"]=offset;
     if(!dest.query.isEmpty()) q["query"]=dest.query;
     if(!dest.item.isEmpty()) q["item"]=dest.item;
