@@ -104,7 +104,8 @@ void Window::setup() {
     auto top=row(13);top->setContentsMargins(20,16,20,15);
     auto brand=row(8);
     logo=label("");logo->setPixmap(QIcon(":/qingyin.svg").pixmap(30,30));
-    brand->addWidget(logo);brand->addWidget(label("轻音","brand"));
+    auto *name=label("轻音","brand");
+    brand->addWidget(logo);brand->addWidget(name);
     top->addLayout(brand);top->addSpacing(3);
 #ifdef QINGYIN_LOCAL_ONLY
     top->addStretch();
@@ -114,6 +115,8 @@ void Window::setup() {
     connect(chooseFiles,&QPushButton::clicked,this,&Window::openDialog);
     top->addWidget(chooseFiles);
 #else
+    catalogHeader=top;
+    brandName=name;
     platforms=new QComboBox;
     platforms->setAccessibleName("音乐平台");
     platforms->setCursor(Qt::PointingHandCursor);
@@ -400,19 +403,34 @@ Obj Window::args(QString p,QString op) {
     if(op!="login" && op!="sms-send" && op!="web-auth" && accounts.contains(p)) q["auth"]=accounts.value(p);
     return q;
 }
+void Window::layoutCatalogHeader() {
+    // The LX action mixes CJK and Latin text. Make room for the actual
+    // font metrics before shrinking any interactive control.
+    const int controls=platforms->minimumWidth()+search->minimumWidth()+
+        loginButton->sizeHint().width()+menuButton->width();
+    const int brandWidth=logo->sizeHint().width()+8+brandName->sizeHint().width();
+    const bool compact=source=="lx" && width()<controls+brandWidth+2*20+4*13+3;
+    const int inset=compact?10:20, gap=compact?7:13;
+    catalogHeader->setContentsMargins(inset,16,inset,15);
+    catalogHeader->setSpacing(gap);
+    brandName->setVisible(!compact);
+    logo->setVisible(!compact || width()>=controls+logo->sizeHint().width()+2*inset+4*gap+3);
+}
 void Window::updateAccount() {
     auto name=accounts.value(source)["name"].toString();
-    loginButton->setMaximumWidth(source=="lx"?210:121);
+    loginButton->setMaximumWidth(source=="lx"?QWIDGETSIZE_MAX:121);
     loginButton->setIcon(glyph(source=="lx"?"plus":"user",colors().accent,16));
     search->setEnabled(source!="lx" || lxCatalog->count()>0);
     if(source=="lx") {
         loginButton->setEnabled(true);
         loginButton->setText("添加 LX Music 音源");
+        layoutCatalogHeader();
         loginButton->setToolTip("导入、切换或删除 LX Music 音源");
         search->setPlaceholderText(search->isEnabled()?"搜索歌曲或歌手":"请先启用音源");
         search->setToolTip("使用所选曲库搜索，不向音源发送搜索词");
         return;
     }
+    layoutCatalogHeader();
     search->setPlaceholderText(source=="kw"?"搜索歌曲或粘贴酷我歌单链接":
         source=="bili"?"搜索音乐区或输入 BV / AU 号":"搜索歌曲或歌手");
     search->setToolTip("搜索"+nameOf(source)+"，按回车开始   Ctrl+F");
@@ -894,6 +912,9 @@ void Window::raisePlayer() {
 void Window::resizeEvent(QResizeEvent *e) {
     QWidget::resizeEvent(e);
     if(!play || !volume) return;
+#ifndef QINGYIN_LOCAL_ONLY
+    layoutCatalogHeader();
+#endif
     volume->setVisible(width()>=700);
     mute->setVisible(width()>=500);
     if(heading) {

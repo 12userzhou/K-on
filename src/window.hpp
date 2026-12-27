@@ -26,6 +26,7 @@ struct Page {
 };
 class PlayerBus;
 class LyricsPage;
+class QHBoxLayout;
 class QStackedWidget;
 class Window final : public QWidget {
     Q_OBJECT
@@ -68,6 +69,9 @@ private:
 #ifndef QINGYIN_LOCAL_ONLY
     Bridge bridge;
     QHash<QString,QString> lxCatalogDevices;
+    QHBoxLayout *catalogHeader=nullptr;
+    QLabel *brandName=nullptr;
+    void layoutCatalogHeader();
 #endif
     QHash<QString, Obj> accounts;
     QSet<QString> expiredAccounts;

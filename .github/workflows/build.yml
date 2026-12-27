@@ -84,6 +84,8 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           cmake --build build --config Release --parallel 3
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          # The offscreen plugin does not discover the system fonts on Windows.
+          $env:QT_QPA_FONTDIR = Join-Path $env:WINDIR 'Fonts'
           ctest --test-dir build -C Release --output-on-failure "--no-tests=error"
           $testExit = $LASTEXITCODE
           Get-ChildItem build -Filter '*-qt.txt' | Get-Content
@@ -118,13 +120,14 @@ jobs:
           Copy-Item "$qt\plugins\platforms\qoffscreen.dll" -Destination "$smoke\plugins\platforms"
           Set-Location "$smoke\bin"
           $env:QT_QPA_PLATFORM = 'offscreen'
+          $env:QT_QPA_FONTDIR = Join-Path $env:WINDIR 'Fonts'
           $env:QT_MEDIA_BACKEND = 'ffmpeg'
           $env:QT_LOGGING_RULES = 'qt.multimedia.*=false'
           .\local_tests.exe -o local.txt
           $testExit = $LASTEXITCODE
           Get-Content local.txt
           if ($testExit) { exit $testExit }
-          .\gui_tests.exe startup spotifyLoopback bridgeAndSourceFiles -o window.txt
+          .\gui_tests.exe startup spotifyLoopback bridgeAndSourceFiles lxChannel lxMultipleSources lxCatalogIdentity lxNarrowHeader onlineLyricsLifecycle -o window.txt
           $testExit = $LASTEXITCODE
           Get-Content window.txt
           if ($testExit) { exit $testExit }

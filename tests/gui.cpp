@@ -1027,6 +1027,33 @@ private slots:
         Window reopened;
         QVERIFY(reopened.pageArgs(catalog,0)["device"].toString()!=temporary);
     }
+    void lxNarrowHeader() {
+        Window w;
+        w.resize(650,400);
+        w.show();
+        // Reproduce wider font metrics even on hosts with CJK fonts.
+        auto font=w.loginButton->font();
+        font.setLetterSpacing(QFont::AbsoluteSpacing,5);
+        w.loginButton->setFont(font);
+        w.choose("lx");
+        QCoreApplication::processEvents();
+        QCOMPARE(w.width(),650);
+        QCOMPARE(w.loginButton->text(),"添加 LX Music 音源");
+        const auto hint=w.loginButton->sizeHint().width();
+        const auto description=QString("available %1, button %2, requested %3, search %4")
+            .arg(w.width()).arg(w.loginButton->width()).arg(hint).arg(w.search->width());
+        QVERIFY2(w.loginButton->width()>=hint,qPrintable(description));
+        QVERIFY(w.search->width()>=140 && w.platforms->width()>=142);
+        QVERIFY(w.menuButton->geometry().right()<w.width());
+        QVERIFY(w.search->geometry().right()<w.loginButton->geometry().left());
+        screenshot(w,"lx-narrow");
+        w.choose("kg");
+        QTRY_COMPARE(w.loginButton->text(),"登录");
+        QVERIFY(w.loginButton->maximumWidth()<=121);
+        w.resize(790,530);
+        w.choose("lx");
+        QTRY_VERIFY(w.loginButton->width()>=hint);
+    }
     void lxQueueSurvivesAccountChange() {
         Window w;
         simulate(w);
@@ -1151,6 +1178,9 @@ private slots:
         QCOMPARE(restored.selectedScript("kg",true),"/* link fixture */");
     }
     void audioDialogLifecycle() {
+        // On Windows the player must release the WAV before directory cleanup.
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
         Window w;
         w.show();
         w.openDialog();
@@ -1162,8 +1192,6 @@ private slots:
         picker->reject();
         QTRY_VERIFY(!picker);
         QVERIFY(w.queue.rows.isEmpty());
-        QTemporaryDir temp;
-        QVERIFY(temp.isValid());
         auto file=makeWav(temp.filePath("轻音 sample.wav"));
         QVERIFY(!file.isEmpty());
         w.openDialog();
