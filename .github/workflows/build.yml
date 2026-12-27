@@ -85,7 +85,9 @@ jobs:
           cmake --build build --config Release --parallel 3
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ctest --test-dir build -C Release --output-on-failure "--no-tests=error"
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $testExit = $LASTEXITCODE
+          Get-ChildItem build -Filter '*-qt.txt' | Get-Content
+          if ($testExit) { exit $testExit }
           cmake --install build --config Release --prefix "$PWD/stage"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           foreach ($file in @('bin/qingyin.exe','bin/qingyin-spotify.exe','bin/Qt6Multimedia.dll','bin/qt.conf','plugins/platforms/qwindows.dll','plugins/multimedia/ffmpegmediaplugin.dll','share/qingyin/service/worker.cjs')) {
@@ -117,10 +119,15 @@ jobs:
           Set-Location "$smoke\bin"
           $env:QT_QPA_PLATFORM = 'offscreen'
           $env:QT_MEDIA_BACKEND = 'ffmpeg'
-          .\local_tests.exe
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          .\gui_tests.exe startup spotifyLoopback bridgeAndSourceFiles
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:QT_LOGGING_RULES = 'qt.multimedia.*=false'
+          .\local_tests.exe -o local.txt
+          $testExit = $LASTEXITCODE
+          Get-Content local.txt
+          if ($testExit) { exit $testExit }
+          .\gui_tests.exe startup spotifyLoopback bridgeAndSourceFiles -o window.txt
+          $testExit = $LASTEXITCODE
+          Get-Content window.txt
+          if ($testExit) { exit $testExit }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: qingyin-${{ matrix.name }}-x64

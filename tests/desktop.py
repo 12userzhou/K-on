@@ -8,10 +8,12 @@ import wave
 from pathlib import Path
 
 import dbus
+import gi
 from gi.repository import Gio
 try:
+    gi.require_version("GioUnix", "2.0")
     from gi.repository.GioUnix import DesktopAppInfo
-except ImportError:
+except (ImportError, ValueError):
     from gi.repository.Gio import DesktopAppInfo
 
 
@@ -30,7 +32,9 @@ def check(prefix, directory):
     bus = dbus.SessionBus()
     assert not bus.name_has_owner(name)
     entry = DesktopAppInfo.new("qingyin.desktop")
-    assert entry and Path(entry.get_filename()).resolve() == prefix / "share/applications/qingyin.desktop"
+    # Ubuntu 24.04 exposes get_filename as an unbound GioUnix function.
+    # The underlying GObject property works with both Gio and GioUnix.
+    assert entry and Path(entry.props.filename).resolve() == prefix / "share/applications/qingyin.desktop"
     assert entry.get_icon().to_string() == "qingyin"
     assert (prefix / "share/icons/hicolor/scalable/apps/qingyin.svg").is_file()
     wav = directory / "测试 空格.wav"

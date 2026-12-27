@@ -24,11 +24,19 @@
 #include <QTest>
 #include <utility>
 
-#ifndef TEST_NODE
-#define TEST_NODE (QCoreApplication::applicationDirPath()+"/node.exe")
-#endif
-
 namespace {
+QString testNode() {
+#ifdef Q_OS_WIN
+    // Unpacked Windows tests should use the same runtime as the player.
+    const auto packaged=QCoreApplication::applicationDirPath()+"/node.exe";
+    if(QFileInfo(packaged).isFile()) return packaged;
+#endif
+#ifdef TEST_NODE
+    return TEST_NODE;
+#else
+    return {};
+#endif
+}
 QString makeWav(QString fileName,int seconds=15) {
     QFile file(fileName);
     if(!file.open(QIODevice::WriteOnly)) return {};
@@ -72,7 +80,7 @@ class GuiTests final : public QObject {
     }
     void simulate(Window &w) {
         w.bridge.workerPath=fixture;
-        w.bridge.nodeProgram=TEST_NODE;
+        w.bridge.nodeProgram=testNode();
         w.show();
     }
 private slots:
@@ -115,7 +123,7 @@ private slots:
         QDesktopServices::setUrlHandler("https",this,"captureBrowser");
         const auto cleanup=qScopeGuard([]{QDesktopServices::unsetUrlHandler("https");});
         SpotifyLogin dialog;
-        dialog.bridge.nodeProgram=TEST_NODE;
+        dialog.bridge.nodeProgram=testNode();
         dialog.bridge.workerPath=fixture;
         dialog.client->clear();
         dialog.show();
@@ -161,11 +169,7 @@ private slots:
             authorization.clear();
         });
         SpotifyLogin dialog;
-#ifdef Q_OS_WIN
-        // When checking the unpacked Windows ZIP, exercise the shipped Node.
-        if(!QFileInfo::exists(QCoreApplication::applicationDirPath()+"/node.exe"))
-#endif
-        dialog.bridge.nodeProgram=TEST_NODE;
+        dialog.bridge.nodeProgram=testNode();
         dialog.client->setText(QString(32,'a'));
         dialog.show();
         dialog.action->click();
@@ -800,7 +804,7 @@ private slots:
     }
     void bridgeAndSourceFiles() {
         Window w;
-        w.bridge.nodeProgram=TEST_NODE;
+        w.bridge.nodeProgram=testNode();
         const QByteArray script=R"(/** @name fixture */
           lx.on('request',()=>Promise.reject());
           lx.send('inited',{sources:{kg:{actions:['musicUrl'],qualitys:['128k']}}});)";
@@ -846,7 +850,7 @@ private slots:
         original.close();
         Window w;
         // Use the real offline LX importer. The catalog fixture cannot parse scripts.
-        w.bridge.nodeProgram=TEST_NODE;
+        w.bridge.nodeProgram=testNode();
         w.show();
         QVERIFY(QFileInfo(w.bridge.worker()).isFile());
         auto find=[](QWidget *root,const QString &caption) -> QPushButton * {

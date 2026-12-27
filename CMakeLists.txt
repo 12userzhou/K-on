@@ -145,7 +145,11 @@ if(BUILD_TESTING AND NOT mobile AND (NOT CMAKE_CROSSCOMPILING OR CMAKE_CROSSCOMP
     function(qingyin_ui_test test_name executable)
         add_executable(${executable} ${ARGN} assets/assets.qrc)
         target_link_libraries(${executable} PRIVATE player_core Qt6::Test)
-        add_test(NAME ${test_name} COMMAND ${executable})
+        # Windows can send Qt Test output to the debugger on headless runners.
+        if(WIN32)
+            set(report_args -o -,txt -o "${test_name}-qt.txt,txt")
+        endif()
+        add_test(NAME ${test_name} COMMAND ${executable} ${report_args})
         set_tests_properties(${test_name} PROPERTIES TIMEOUT 100 ENVIRONMENT
             "QT_QPA_PLATFORM=offscreen;QT_LOGGING_RULES=qt.multimedia.*=false")
     endfunction()
