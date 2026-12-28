@@ -1,4 +1,4 @@
-# 轻音构建指南
+# K-on 构建指南
 
 在项目根目录执行以下命令。各平台用独立的构建目录。完整的工具安装和制品检查步骤见 [GitHub Actions 工作流](../.github/workflows/build.yml)。`main` 分支推送、拉取请求和手动触发均会运行构建。工作流只读仓库内容，制品保留七天，移动制品不包含签名。
 
@@ -72,17 +72,18 @@ ctest --test-dir build-win -C Release --output-on-failure --no-tests=error
 cmake --install build-win --config Release --prefix "$PWD/stage"
 ```
 
-安装阶段运行 Qt 部署工具。MSVC 构建使用 CMake 的 `InstallRequiredSystemLibraries` 将 Visual C++ 运行库部署到 `bin`。请检查 `bin/qt.conf`、`plugins/platforms/qwindows.dll`、`plugins/multimedia`、配套的 FFmpeg 库和 Visual C++ 运行库。使用 `stage/bin/qingyin.exe` 启动。在打包 Node.js 时，需要同时保存对应版本的许可，详见工作流。Windows 的 CTest 有五组，仅 Linux 官网组件相关的界面用例会跳过。MinGW 构建须使用与目标 Qt 匹配的编译器运行库。
+安装阶段运行 Qt 部署工具。MSVC 构建使用 CMake 的 `InstallRequiredSystemLibraries` 将 Visual C++ 运行库部署到 `bin`。请检查 `bin/qt.conf`、`plugins/platforms/qwindows.dll`、`plugins/multimedia`、配套的 FFmpeg 库和 Visual C++ 运行库。使用 `stage/bin/K-on.exe` 启动。在打包 Node.js 时，需要同时保存对应版本的许可，详见工作流。Windows 的 CTest 有五组，仅 Linux 官网组件相关的界面用例会跳过。MinGW 构建须使用与目标 Qt 匹配的编译器运行库。
 
 Windows 工作流还会解压最终的 ZIP，在独立步骤中使用包内的 Qt、Node.js 和服务脚本检查本地播放、音源和 Spotify 回环授权。测试程序、Qt Test 和离屏插件只加到临时验证目录。授权测试拦截浏览器打开动作，由本机回送拒绝结果，全程不使用真实账号。
 
-## Android ARM64、x86_64 和 x86
+## Android 手机、平板与电视
 
 示例使用 Linux 主机、JDK 21、Android SDK 平台 36、Build Tools 36.0.0、NDK 27.2.12479018、Qt 6.10.3 的 Linux 和 Android 套件。配置好 `JAVA_HOME`、`ANDROID_HOME` 和 `PATH`。Qt Android 需包含 Svg、Multimedia、ShaderTools，主机 Qt 需包含 ShaderTools。按目标设备选择一行，把下方的 `abi` 和 `kit` 改成对应值。
 
 | 设备 | abi | kit |
 | --- | --- | --- |
-| ARM64 手机或平板 | `arm64-v8a` | `android_arm64_v8a` |
+| 64 位 ARM 手机、平板或电视 | `arm64-v8a` | `android_arm64_v8a` |
+| 32 位 ARM 手机或电视盒子 | `armeabi-v7a` | `android_armv7` |
 | 64 位 x86 安卓系统 | `x86_64` | `android_x86_64` |
 | 32 位 x86 安卓系统 | `x86` | `android_x86` |
 
@@ -113,18 +114,32 @@ python3 tests/mobile.py --abi "$abi" "$build/android-build/qingyin.apk"
 python3 tests/android_playback.py emulator-5554 --prepare
 ```
 
-打开轻音的“更多 → 选择本地音频…”，在下载目录选择生成的 `Qingyin-test.wav`，确认开始播放后运行下条命令。脚本会回到桌面，检查前台播放服务，通过系统媒体按键暂停、恢复和停止，核对播放在同一进程中前进、停止后服务退出。该测试不需要登录。
+打开 K-on 的“更多 → 选择本地音频…”，在下载目录选择生成的 `K-on-test.wav`，确认开始播放后运行下条命令。脚本会回到桌面，检查前台播放服务，通过系统媒体按键暂停、恢复和停止，核对播放在同一进程中前进、停止后服务退出。该测试不需要登录。
 
 ```bash
 python3 tests/android_playback.py emulator-5554
 ```
 
-### Android 发布签名和校验
+### Android TV 遥控器测试
 
-安装请到 [Releases](https://github.com/12userzhou/qingyin/releases/latest) 下载签名版 APK。轻音的 Android 包名为 `org.qingyin.player`，正式版签名证书的 SHA-256 指纹为 `091b2e437a9719ae18b71a443e6d88c4d90e3d3a29d9a4c94e1d642e887b5623`。可用以下命令核对下载的 APK，替换文件名即可。
+手机和电视共用同一套 APK。构建检查会从合并后的清单验证手机和电视两个入口、可选的触屏及 Leanback 特性，并读取横幅检查尺寸。若修改 `assets/tv-banner.svg`，使用 `rsvg-convert -o android/res/drawable-xhdpi/tv_banner.png assets/tv-banner.svg` 更新 320 × 180 的资源。
+
+在没有个人数据的 Android TV 模拟器中安装签名包。以下命令查询电视入口，并在应用专用的 Music 目录创建两段静音 WAV 和一份定时歌词，文件已存在时会停止。
 
 ```bash
-python3 tests/mobile.py --abi arm64-v8a --signer-sha256 091b2e437a9719ae18b71a443e6d88c4d90e3d3a29d9a4c94e1d642e887b5623 qingyin-1.1.0-android-arm64.apk
+adb -s emulator-5554 shell cmd package resolve-activity --brief \
+  -a android.intent.action.MAIN -c android.intent.category.LEANBACK_LAUNCHER -p org.qingyin.player
+python3 tests/android_playback.py emulator-5554 --prepare-tv
+```
+
+用遥控器进入“更多 → 电视音乐目录”，选中 `K-on-test.wav`，按确定播放。按左跳至播放控制，按上选中正在播放区域，按确定打开歌词。把焦点移到“一分钟”一行后按确定，应跳到 60 秒。返回列表，用上一首和下一首在两段静音间切换，再运行 `python3 tests/android_playback.py emulator-5554` 检查后台和媒体按钮。也请验证搜索框、子菜单和弹窗的退出行为。模拟器测试不能替代实际电视上的音频输出、输入法及遥控器兼容性测试。
+
+### Android 发布签名和校验
+
+安装请到 [Releases](https://github.com/12userzhou/K-on/releases/latest) 下载签名版 APK。K-on 的 Android 包名为 `org.qingyin.player`，正式版签名证书的 SHA-256 指纹为 `091b2e437a9719ae18b71a443e6d88c4d90e3d3a29d9a4c94e1d642e887b5623`。可用以下命令核对下载的 APK，替换文件名即可。
+
+```bash
+python3 tests/mobile.py --abi arm64-v8a --signer-sha256 091b2e437a9719ae18b71a443e6d88c4d90e3d3a29d9a4c94e1d642e887b5623 K-on-1.2.0-android-arm64.apk
 ```
 
 验证其他架构时同步调整 `--abi` 和文件名。发布者应先核对构建提交和制品摘要，再运行未签名包检查。测试会检查 ZIP 对齐和所有原生库的 ELF 加载段。打包时保留 Qt 自带的 `libavformat.so`，以避免 NDK 27 的二次剥离破坏段对齐。使用受控环境中的发布密钥签名，密码由工具交互读取。
@@ -151,12 +166,12 @@ export CMAKE_BUILD_PARALLEL_LEVEL=4
 "$QT_HOST_PATH/bin/qsb" --version
 bash ci/qt-harmony.sh
 bash ci/build-harmony.sh
-python3 tests/mobile.py build-harmony/qingyin-arm64-unsigned.hap
+python3 tests/mobile.py build-harmony/K-on-arm64-unsigned.hap
 ```
 
-第一个脚本按 SHA-256 校验源归档，构建 OpenSSL、Qt、Svg、ShaderTools、多媒体和必要的字体依赖。已有对应目标 Qt 时可跳过，调整 `QT_OHOS`。第二个脚本调用 `harmonydeployqt`、`ohpm` 和 `hvigorw`，生成 `build-harmony/qingyin-arm64-unsigned.hap`。首次构建需要下载依赖。CI 通过 SDL 项目提供的镜像下载命令行工具并核对校验值。本机构建可使用自己的 DevEco 命令行工具。目标手机、平板或二合一设备需与生成包标注的 API 版本兼容。
+第一个脚本按 SHA-256 校验源归档，构建 OpenSSL、Qt、Svg、ShaderTools、多媒体和必要的字体依赖。已有对应目标 Qt 时可跳过，调整 `QT_OHOS`。第二个脚本调用 `harmonydeployqt`、`ohpm` 和 `hvigorw`，生成 `build-harmony/K-on-arm64-unsigned.hap`。首次构建需要下载依赖。CI 通过 SDL 项目提供的镜像下载命令行工具并核对校验值。本机构建可使用自己的 DevEco 命令行工具。目标手机、平板或二合一设备需与生成包标注的 API 版本兼容。
 
-Actions 只缓存鸿蒙的目标 Qt、编译依赖和许可归档。Qt 或 SDK 版本、依赖构建脚本、许可收集脚本和项目许可声明的变化会使缓存失效。每次运行都重新构建并检查轻音 HAP。缓存中没有设备签名、SDK、应用成品或用户配置。
+Actions 只缓存鸿蒙的目标 Qt、编译依赖和许可归档。Qt 或 SDK 版本、依赖构建脚本、许可收集脚本和项目许可声明的变化会使缓存失效。每次运行都重新构建并检查 K-on HAP。缓存中没有设备签名、SDK、应用成品或用户配置。
 
 ## 制品核验与设备测试
 

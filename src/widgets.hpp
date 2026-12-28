@@ -36,7 +36,7 @@ class SongDelegate final : public QStyledItemDelegate {
 public:
     explicit SongDelegate(QObject *parent):QStyledItemDelegate(parent){}
     QString active;
-    bool isQueue=false, playing=false;
-    QSize sizeHint(const QStyleOptionViewItem &,const QModelIndex &) const override {return {220,53};}
+    bool isQueue=false, playing=false, television=false;
+    QSize sizeHint(const QStyleOptionViewItem &,const QModelIndex &) const override {return {220,television?64:53};}
     void paint(QPainter *,const QStyleOptionViewItem &,const QModelIndex &) const override;
 };

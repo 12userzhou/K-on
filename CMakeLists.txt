@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(qingyin VERSION 1.1.0 LANGUAGES CXX)
+project(qingyin VERSION 1.2.0 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
@@ -24,7 +24,7 @@ endif()
 cmake_dependent_option(QINGYIN_MPRIS "Linux desktop media controls" ON "linux_desktop;NOT QINGYIN_LOCAL_ONLY;NOT QINGYIN_EMBEDDED" OFF)
 cmake_dependent_option(QINGYIN_KEYRING "Optional Secret Service persistence" ON "linux_desktop;NOT QINGYIN_LOCAL_ONLY;NOT QINGYIN_EMBEDDED" OFF)
 cmake_dependent_option(QINGYIN_WEB_LOGIN "On-demand official sign-in window" ON "linux_desktop;NOT QINGYIN_LOCAL_ONLY;NOT QINGYIN_EMBEDDED" OFF)
-message(STATUS "Qingyin ${CMAKE_SYSTEM_NAME} local-only=${QINGYIN_LOCAL_ONLY} MPRIS=${QINGYIN_MPRIS} keyring=${QINGYIN_KEYRING} web-login=${QINGYIN_WEB_LOGIN}")
+message(STATUS "K-on ${CMAKE_SYSTEM_NAME} local-only=${QINGYIN_LOCAL_ONLY} MPRIS=${QINGYIN_MPRIS} keyring=${QINGYIN_KEYRING} web-login=${QINGYIN_WEB_LOGIN}")
 
 set(qt_min_version 6.6)
 if(CMAKE_SYSTEM_NAME STREQUAL "OHOS")
@@ -58,16 +58,18 @@ if(ANDROID)
     set(apk_template "${CMAKE_CURRENT_BINARY_DIR}/qingyin-apk-template")
     configure_file(android/AndroidManifest.xml "${apk_template}/AndroidManifest.xml" COPYONLY)
     configure_file(android/PlatformLogin.java "${apk_template}/src/org/qingyin/player/PlatformLogin.java" COPYONLY)
+    configure_file(android/RemoteEditor.java "${apk_template}/src/org/qingyin/player/RemoteEditor.java" COPYONLY)
     configure_file(android/PlaybackService.java "${apk_template}/src/org/qingyin/player/PlaybackService.java" COPYONLY)
     configure_file(android/res/drawable/qingyin.xml "${apk_template}/res/drawable/qingyin.xml" COPYONLY)
+    configure_file(android/res/drawable-xhdpi/tv_banner.png "${apk_template}/res/drawable-xhdpi/tv_banner.png" COPYONLY)
     set(qt_gradle "${QT6_INSTALL_PREFIX}/${QT6_INSTALL_DATA}/src/android/templates/build.gradle")
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${qt_gradle}")
     file(READ "${qt_gradle}" gradle)
     string(APPEND gradle "\nandroid.packaging.jniLibs.keepDebugSymbols.add('**/libavformat.so')\n")
     file(CONFIGURE OUTPUT "${apk_template}/build.gradle" CONTENT "${gradle}" @ONLY)
     set_target_properties(qingyin PROPERTIES QT_ANDROID_PACKAGE_NAME "org.qingyin.player"
-        QT_ANDROID_VERSION_CODE 2
-        QT_ANDROID_APP_NAME "轻音" QT_ANDROID_VERSION_NAME "${PROJECT_VERSION}"
+        QT_ANDROID_VERSION_CODE 3
+        QT_ANDROID_APP_NAME "K-on" QT_ANDROID_VERSION_NAME "${PROJECT_VERSION}"
         QT_ANDROID_COMPILE_SDK_VERSION 36 QT_ANDROID_TARGET_SDK_VERSION 36
         QT_ANDROID_SDK_BUILD_TOOLS_REVISION "36.0.0"
         QT_ANDROID_PACKAGE_SOURCE_DIR "${apk_template}")
@@ -83,11 +85,11 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "OHOS")
     set_target_properties(qingyin PROPERTIES
         QT_HARMONYOS_PACKAGE_SOURCE_DIR "${hap_template}"
         QT_HARMONYOS_APP_BUNDLE_NAME "org.qingyin.player"
-        QT_HARMONYOS_APP_NAME "qingyin" QT_HARMONYOS_APP_LABEL "轻音"
-        QT_HARMONYOS_APP_VENDOR "Qingyin"
+        QT_HARMONYOS_APP_NAME "qingyin" QT_HARMONYOS_APP_LABEL "K-on"
+        QT_HARMONYOS_APP_VENDOR "K-on"
         QT_HARMONYOS_APP_ICON "${CMAKE_CURRENT_SOURCE_DIR}/assets/qingyin.svg"
         QT_HARMONYOS_APP_VERSION_NAME "${PROJECT_VERSION}"
-        QT_HARMONYOS_APP_VERSION_CODE 10100)
+        QT_HARMONYOS_APP_VERSION_CODE 10200)
 endif()
 if(QINGYIN_MPRIS)
     find_package(Qt6 REQUIRED COMPONENTS DBus)
@@ -114,6 +116,9 @@ elseif(NOT QINGYIN_LOCAL_ONLY)
     # The account helper has a separate lifetime and no channel back to the player.
     qt_add_executable(qingyin-spotify WIN32 src/spotify-main.cpp src/spotify.cpp assets/assets.qrc)
     target_link_libraries(qingyin-spotify PRIVATE player_ui)
+    if(WIN32)
+        set_target_properties(qingyin-spotify PROPERTIES OUTPUT_NAME "K-on-Spotify")
+    endif()
     add_dependencies(qingyin qingyin-spotify)
     install(TARGETS qingyin-spotify RUNTIME DESTINATION bin)
 
@@ -157,8 +162,14 @@ if(NOT mobile)
         target_compile_definitions(player_core PUBLIC QINGYIN_DESKTOP)
         target_sources(player_core PRIVATE src/tray.cpp)
     endif()
+    if(WIN32)
+        set_target_properties(qingyin PROPERTIES OUTPUT_NAME "K-on")
+    endif()
     install(TARGETS qingyin RUNTIME DESTINATION bin)
     if(linux_desktop)
+        # Preserve existing qingyin commands alongside the new launcher.
+        file(CREATE_LINK qingyin "${CMAKE_CURRENT_BINARY_DIR}/K-on" SYMBOLIC)
+        install(PROGRAMS "${CMAKE_CURRENT_BINARY_DIR}/K-on" DESTINATION bin)
         install(FILES assets/qingyin.svg DESTINATION share/icons/hicolor/scalable/apps)
         install(FILES assets/qingyin.desktop DESTINATION share/applications)
     elseif(WIN32 AND NOT CMAKE_CROSSCOMPILING)

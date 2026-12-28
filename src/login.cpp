@@ -107,6 +107,7 @@ void Window::login(QString p,std::function<void()> after) {
 #ifdef QINGYIN_EMBEDDED
     if(p=="wy") defaultMethod="sms";
     if(webLoginAvailable(p) && (p=="bili" || p=="tx")) defaultMethod=p=="bili"?"web-sms":"web";
+    if(television) defaultMethod=methods.first().id;
 #endif
     const auto saved=settings.value(p+"/method",defaultMethod).toString();
     int initial=0;
@@ -187,7 +188,7 @@ void Window::login(QString p,std::function<void()> after) {
     smsLayout->addWidget(accountsBox);
     smsLayout->addWidget(manualId);
     smsLayout->addWidget(submit);
-    smsLayout->addWidget(message("手机号和验证码仅用于本次"+nameOf(p)+"登录，轻音不会保存。","muted"));
+    smsLayout->addWidget(message("手机号和验证码仅用于本次"+nameOf(p)+"登录，K-on 不会保存。","muted"));
     smsLayout->addStretch();
     pages->addWidget(smsPage);
     auto *webPage=new QWidget;
@@ -245,7 +246,7 @@ void Window::login(QString p,std::function<void()> after) {
         openApp->setVisible(pic->isHidden());
         instructions->setVisible(pic->isHidden());
         showCode->setText(pic->isHidden()?"改用扫码":"改用本机 App");
-        state->setText(pic->isHidden()?"在本机确认后返回轻音。":"请用另一台设备上的"+nameOf(p)+"扫码。");
+        state->setText(pic->isHidden()?"在本机确认后返回 K-on。":"请用另一台设备上的"+nameOf(p)+"扫码。");
     });
     connect(openApp,&QPushButton::clicked,dialog,[=]{
         state->setText(confirmation->open()?"请在"+nameOf(p)+"确认后返回。未出现确认页可改用扫码。":
@@ -255,7 +256,7 @@ void Window::login(QString p,std::function<void()> after) {
         dialog->reject();
         if(p=="mg") {openSite(p);return;}
         if(QDesktopServices::openUrl(QUrl(siteOf(p))))
-            showNotice("网页登录仅在官网生效。轻音不会读取浏览器的账号。");
+            showNotice("网页登录仅在官网生效。K-on 不会读取浏览器的账号。");
         else showNotice("无法打开系统浏览器。");
     });
     connect(dialog,&QDialog::finished,this,[this,phone,code,clearChoice,pages]{
@@ -375,14 +376,14 @@ void Window::login(QString p,std::function<void()> after) {
                     bridge.abort(loginJob);pic->setText("二维码无效");
                 } else pic->setPixmap(qr.scaled(220,220,Qt::KeepAspectRatio,Qt::FastTransformation));
 #ifdef Q_OS_ANDROID
-                if(loginJob) *confirmation=AppConfirmation::parse(p,r["confirmation"].toString());
+                if(loginJob && !television) *confirmation=AppConfirmation::parse(p,r["confirmation"].toString());
                 if(!confirmation->package.isEmpty()) {
                     pic->hide();openApp->show();showCode->show();
                     showCode->setText("改用扫码");
                     instructions->setText(p=="bd"?"在波点音乐里用微信、QQ 或已有账号登录，再确认本次请求。":
                         "在已登录的"+nameOf(p)+"里核对并确认本次请求。");
                     instructions->show();
-                    state->setText("确认后请返回轻音。未出现确认页可改用扫码。");
+                    state->setText("确认后请返回 K-on。未出现确认页可改用扫码。");
                 }
 #endif
                 retry->setEnabled(true);
@@ -460,12 +461,12 @@ void Window::login(QString p,std::function<void()> after) {
             else steps="在咪咕官网登录框选择短信、密码或 SIM 登录。";
 #ifdef Q_OS_ANDROID
             if(p=="tx") steps="在 QQ 音乐官网选择登录方式。可用方式由官网提供。";
-            webSteps->setText(steps+"如官网允许跳转，可用本机应用确认。完成后点「授权轻音」。");
+            webSteps->setText(steps+"如官网允许跳转，可用本机应用确认。完成后点「授权 K-on」。");
 #else
-            webSteps->setText(steps+"完成后，点窗口右上角「授权轻音使用本次登录」。");
+            webSteps->setText(steps+"完成后，点窗口右上角「授权 K-on 使用本次登录」。");
 #endif
             launch->setText("打开"+(p=="bili"?method.label:QString("官网登录"))+"窗口");
-            state->setText("登录窗口将在 5 分钟后关闭。授权后轻音会验证账号。");
+            state->setText("登录窗口将在 5 分钟后关闭。授权后 K-on 会验证账号。");
             launch->setFocus();
         } else if(sms) {
             state->setText("请输入已绑定账号的手机号。");

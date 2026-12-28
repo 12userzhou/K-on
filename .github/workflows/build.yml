@@ -1,4 +1,4 @@
-name: Build Qingyin
+name: Build K-on
 on:
   push:
     branches: [main]
@@ -62,7 +62,7 @@ jobs:
           desktop-file-validate assets/qingyin.desktop
           cmake --install build --prefix "$PWD/stage"
           /usr/bin/python3 tests/desktop.py "$PWD/stage"
-          tar -C stage -czf qingyin-linux-x64.tar.gz .
+          tar -C stage -czf K-on-linux-x64.tar.gz .
       - name: Test the embedded mobile player and offline configuration on Linux
         if: runner.os == 'Linux'
         run: |
@@ -97,7 +97,7 @@ jobs:
           if ($testExit) { exit $testExit }
           cmake --install build --config Release --prefix "$PWD/stage"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          foreach ($file in @('bin/qingyin.exe','bin/qingyin-spotify.exe','bin/Qt6Multimedia.dll','bin/qt.conf','plugins/platforms/qwindows.dll','plugins/multimedia/ffmpegmediaplugin.dll','share/qingyin/service/worker.cjs')) {
+          foreach ($file in @('bin/K-on.exe','bin/K-on-Spotify.exe','bin/Qt6Multimedia.dll','bin/qt.conf','plugins/platforms/qwindows.dll','plugins/multimedia/ffmpegmediaplugin.dll','share/qingyin/service/worker.cjs')) {
             if (!(Test-Path "stage/$file")) { throw "Missing $file" }
           }
           Copy-Item $node stage/bin/node.exe
@@ -111,14 +111,14 @@ jobs:
           }
           python ci/notices.py "$qt" stage/share/licenses/qingyin/Qt-notices.zip
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          Compress-Archive -Path stage/* -DestinationPath qingyin-windows-x64.zip
+          Compress-Archive -Path stage/* -DestinationPath K-on-windows-x64.zip
       - name: Check the unpacked Windows player without the build SDK on PATH
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           $qt = "$env:RUNNER_TEMP\Qt\$env:QT_VERSION\msvc2022_64"
           $smoke = "$env:RUNNER_TEMP\qingyin-smoke"
-          Expand-Archive -LiteralPath qingyin-windows-x64.zip -DestinationPath $smoke
+          Expand-Archive -LiteralPath K-on-windows-x64.zip -DestinationPath $smoke
           if (!(Test-Path "$smoke\bin\node.exe")) { throw 'Missing Windows Node.js runtime' }
           # A preinstalled system CRT on the runner can hide packaging mistakes.
           foreach ($dll in @('msvcp140', 'msvcp140_1', 'msvcp140_2', 'vcruntime140', 'vcruntime140_1')) {
@@ -142,10 +142,10 @@ jobs:
           if ($testExit) { exit $testExit }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: qingyin-${{ matrix.name }}-x64
+          name: K-on-${{ matrix.name }}-x64
           path: |
-            qingyin-linux-x64.tar.gz
-            qingyin-windows-x64.zip
+            K-on-linux-x64.tar.gz
+            K-on-windows-x64.zip
           if-no-files-found: error
           retention-days: 7
 
@@ -156,6 +156,7 @@ jobs:
       matrix:
         include:
           - { abi: arm64-v8a, qt: android_arm64_v8a, label: arm64 }
+          - { abi: armeabi-v7a, qt: android_armv7, label: armv7 }
           - { abi: x86_64, qt: android_x86_64, label: x86_64 }
           - { abi: x86, qt: android_x86, label: x86 }
     runs-on: ubuntu-24.04
@@ -199,14 +200,14 @@ jobs:
             -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
           cmake --build build-android --target apk --parallel 3
           python tests/mobile.py --abi "$ABI" build-android/android-build/qingyin.apk
-          cp build-android/android-build/qingyin.apk "qingyin-$LABEL-unsigned.apk"
+          cp build-android/android-build/qingyin.apk "K-on-$LABEL-unsigned.apk"
           python ci/notices.py "$qt/$QT_ANDROID" android-notices.zip
           python ci/mobile-notices.py build-android android-notices.zip --openssl "build-android-tls/$ABI/OpenSSL-LICENSE.txt"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: qingyin-Android-${{ matrix.label }}-unsigned
+          name: K-on-Android-${{ matrix.label }}-unsigned
           path: |
-            qingyin-${{ matrix.label }}-unsigned.apk
+            K-on-${{ matrix.label }}-unsigned.apk
             android-notices.zip
           if-no-files-found: error
           retention-days: 7
@@ -273,9 +274,9 @@ jobs:
           python ci/mobile-notices.py build-harmony build-harmony/harmonyos-notices.zip
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: qingyin-HarmonyOS-arm64-unsigned
+          name: K-on-HarmonyOS-arm64-unsigned
           path: |
-            build-harmony/qingyin-arm64-unsigned.hap
+            build-harmony/K-on-arm64-unsigned.hap
             build-harmony/harmonyos-notices.zip
           if-no-files-found: error
           retention-days: 7

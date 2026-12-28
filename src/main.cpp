@@ -28,7 +28,7 @@ int main(int argc,char **argv) {
     QApplication app(argc,argv);
     QCoreApplication::setOrganizationName("qingyin");
     QCoreApplication::setApplicationName("qingyin");
-    QApplication::setApplicationDisplayName("轻音");
+    QApplication::setApplicationDisplayName("K-on");
     QApplication::setDesktopFileName("qingyin");
     QApplication::setWindowIcon(QIcon(":/qingyin.svg"));
     QApplication::setStyle("Fusion");

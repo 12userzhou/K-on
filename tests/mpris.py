@@ -82,7 +82,7 @@ def run_tests(binary, directory):
         props = dbus.Interface(obj, dbus.PROPERTIES_IFACE)
         root = dbus.Interface(obj, ROOT)
         player = dbus.Interface(obj, PLAYER)
-        assert props.Get(ROOT, 'Identity') == '轻音'
+        assert props.Get(ROOT, 'Identity') == 'K-on'
         assert props.Get(ROOT, 'DesktopEntry') == 'qingyin'
         assert list(props.Get(ROOT, 'SupportedUriSchemes')) == ['file']
         assert props.Get(ROOT, 'CanRaise') and props.Get(ROOT, 'CanQuit')

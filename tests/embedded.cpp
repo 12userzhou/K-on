@@ -1,11 +1,15 @@
 #include "window.hpp"
 #include "lyrics.hpp"
+#include "tvfiles.hpp"
+#include <QDir>
+#include <QStandardPaths>
 #include "appconfirmation.hpp"
 #include "spotify.hpp"
 #include <QApplication>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QSignalSpy>
+#include <QMenu>
 #include <QJsonArray>
 #include <QUrlQuery>
 #include <QTcpSocket>
@@ -22,6 +26,178 @@ class EmbeddedTests:public QObject {
     }
 private slots:
     void init() {QSettings().clear();}
+    void remoteHeader() {
+        Window w;
+        w.enableTelevision();
+        w.resize(960,540);
+        w.show();
+        QTRY_VERIFY(w.platforms->hasFocus());
+        QVERIFY(w.windowTitle()=="K-on");
+        QTRY_VERIFY(w.platforms->findChild<QWidget *>("remoteOutline"));
+        snapshot(&w,"tv-home");
+        QTest::keyClick(w.platforms,Qt::Key_Right);
+        QVERIFY(w.loginButton->hasFocus());
+        QTest::keyClick(w.loginButton,Qt::Key_Right);
+        QVERIFY(w.menuButton->hasFocus());
+        QTest::keyClick(w.menuButton,Qt::Key_Right);
+        QVERIFY(w.search->hasFocus());
+        QTest::keyClick(w.search,Qt::Key_Right);
+        QVERIFY(w.submitSearch->hasFocus());
+        QTest::keyClick(w.submitSearch,Qt::Key_Down);
+        QVERIFY(w.importButton->hasFocus());
+        QTest::keyClick(w.importButton,Qt::Key_Select);
+        QPointer<QDialog> dialog=w.findChild<QDialog *>("importDialog");
+        QTRY_VERIFY(dialog && dialog->isActiveWindow());
+        auto *mode=dialog->findChild<QComboBox *>("importMode");
+        QTRY_VERIFY(mode->hasFocus());
+        QTest::keyClick(mode,Qt::Key_Select);
+        QPointer<QDialog> sheet=dialog->findChild<QDialog *>("choiceDialog");
+        QTRY_VERIFY(sheet && sheet->isActiveWindow());
+        auto *list=sheet->findChild<QListWidget *>("touchChoices");
+        QVERIFY(list && list->hasFocus());
+        QTest::keyClick(list,Qt::Key_Down);
+        QCOMPARE(list->currentRow(),1);
+        QTest::keyClick(list,Qt::Key_Back);
+        QTRY_VERIFY(sheet.isNull());
+        QCOMPARE(mode->currentData().toString(),"link");
+        QVERIFY(dialog && dialog->isVisible());
+        QTRY_COMPARE(qApp->activeModalWidget(),dialog.data());
+        QTest::keyClick(dialog,Qt::Key_Back);
+        QTRY_VERIFY(dialog.isNull());
+        QTRY_VERIFY(!qApp->activeModalWidget());
+        QVERIFY(w.isVisible());
+    }
+    void remotePlatform() {
+        Window w;
+        w.enableTelevision();
+        w.resize(960,540);
+        w.show();
+        QTRY_VERIFY(w.platforms->hasFocus());
+        const auto before=w.platforms->currentIndex();
+        QSignalSpy changed(w.platforms,&QComboBox::activated);
+        QTest::keyClick(w.platforms,Qt::Key_Select);
+        QPointer<QDialog> sheet=w.findChild<QDialog *>("choiceDialog");
+        QTRY_VERIFY(sheet && sheet->isActiveWindow());
+        auto *list=sheet->findChild<QListWidget *>("touchChoices");
+        QTRY_VERIFY(list && list->hasFocus());
+        QTest::keyClick(list,Qt::Key_Down);
+        QCOMPARE(list->currentRow(),before+1);
+        QCOMPARE(changed.size(),0);
+        QCOMPARE(w.platforms->currentIndex(),before);
+        snapshot(sheet,"tv-platform");
+        QTest::keyClick(list,Qt::Key_Select);
+        QTRY_VERIFY(sheet.isNull());
+        QCOMPARE(changed.size(),1);
+        QCOMPARE(w.platforms->currentIndex(),before+1);
+        QCOMPARE(w.source,w.platforms->currentData().toString());
+        w.choose("lx");
+        w.menuButton->setFocus();
+        QTest::keyClick(w.menuButton,Qt::Key_Right);
+        QVERIFY(!w.search->hasFocus() && !w.submitSearch->hasFocus());
+        QVERIFY(w.loginButton->isVisible());
+    }
+    void remoteCatalog() {
+        Window w;
+        w.enableTelevision();
+        w.resize(960,540);
+        w.show();
+        QTRY_VERIFY(w.platforms->hasFocus());
+        Page p;
+        p.provider=p.op="local";
+        p.title="本地音乐";
+        for(int i=0;i<20;++i)
+            p.rows.append({{"id",QString::number(i)},{"provider","local"},{"title",QString("测试曲目 %1").arg(i+1)},
+                           {"artist","K-on"},{"seconds",65}});
+        w.navigate(p);
+        w.list->setFocus();
+        w.list->setCurrentRow(0);
+        for(int i=0;i<12;++i) QTest::keyClick(w.list,Qt::Key_Down);
+        QCOMPARE(w.list->currentRow(),12);
+        QVERIFY(w.list->viewport()->rect().contains(w.list->visualItemRect(w.list->currentItem()).center()));
+        QVERIFY(w.queue.rows.isEmpty());
+        snapshot(&w,"tv-catalog");
+        QTimer::singleShot(30,&w,[&w]{
+            if(auto *menu=w.findChild<QMenu *>()) {
+                if(menu->isVisible()) {
+                    QTest::keyClick(menu,Qt::Key_Down);
+                    QTest::keyClick(menu,Qt::Key_Select);
+                    if(menu->isVisible()) menu->close();
+                }
+            }
+        });
+        QTest::keyClick(w.list,Qt::Key_Right);
+        QCOMPARE(w.queue.rows.size(),1);
+        QCOMPARE(w.queue.rows.first()["id"].toString(),"12");
+        QTest::keyClick(w.list,Qt::Key_Left);
+        QVERIFY(w.play->hasFocus());
+        QTest::keyClick(w.play,Qt::Key_Right);
+        QVERIFY(w.next->hasFocus());
+        QTest::keyClick(w.next,Qt::Key_Right);
+        QVERIFY(w.queueButton->hasFocus());
+        QTest::keyClick(w.queueButton,Qt::Key_Select);
+        QVERIFY(w.queueView);
+        QTest::keyClick(w.queueButton,Qt::Key_Back);
+        QVERIFY(!w.queueView);
+        QCOMPARE(w.list->count(),20);
+        w.track=0;
+        w.updatePlayer();
+        w.nowPlaying->setFocus();
+        QTest::keyClick(w.nowPlaying,Qt::Key_Select);
+        QVERIFY(w.nowPlaying->isChecked());
+        w.lyricsPage->setLyrics("[00:00]第一行\n[00:10]第二行\n[00:20]第三行",0);
+        auto *lines=w.lyricsPage->findChild<QListWidget *>("lyricLines");
+        QSignalSpy seek(w.lyricsPage,&LyricsPage::seekRequested);
+        QTest::keyClick(w.nowPlaying,Qt::Key_Up);
+        QVERIFY(lines->hasFocus());
+        QCOMPARE(lines->currentRow(),0);
+        QTest::keyClick(lines,Qt::Key_Down);
+        QCOMPARE(lines->currentRow(),1);
+        QTest::keyClick(lines,Qt::Key_Select);
+        QCOMPARE(seek.size(),1);
+        QCOMPARE(seek.first().first().toLongLong(),10000LL);
+        QTest::keyClick(lines,Qt::Key_Back);
+        QVERIFY(!w.nowPlaying->isChecked());
+        QVERIFY(w.list->isVisible());
+    }
+    void televisionFiles() {
+        const auto root=QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
+        const QDir music(root+"/Music");
+        QVERIFY(QDir().mkpath(music.path()));
+        auto put=[](QString path,QByteArray data){
+            QFile f(path);
+            return f.open(QIODevice::WriteOnly|QIODevice::NewOnly) && f.write(data)==data.size();
+        };
+        QVERIFY(put(music.filePath("sample.WAV"),"test"));
+        QVERIFY(put(music.filePath("sample.lrc"),"[00:00]test"));
+        QVERIFY(put(music.filePath("list.txt"),"one - artist"));
+        QVERIFY(put(music.filePath("local.js"),"test"));
+        QVERIFY(put(root+"/outside.wav","outside"));
+        QVERIFY(QFile::link(root+"/outside.wav",music.filePath("linked.wav")));
+        QCOMPARE(TvFiles::paths({"*.wav"}),QStringList{music.filePath("sample.WAV")});
+        Window w;
+        w.enableTelevision();
+        w.resize(960,540);
+        w.show();
+        QTRY_VERIFY(w.platforms->hasFocus());
+        w.openTelevisionMusic();
+        QCOMPARE(w.list->count(),1);
+        QCOMPARE(w.page.rows.first()["title"].toString(),"sample");
+        QCOMPARE(w.track,-1);
+        QVERIFY(w.list->hasFocus());
+        QString chosen;
+        TvFiles::choose(&w,"清单",{"*.txt"},[&](const QString &path){chosen=path;});
+        QTRY_VERIFY(qApp->activeModalWidget());
+        auto *files=qApp->activeModalWidget()->findChild<QListWidget *>("touchChoices");
+        QTRY_VERIFY(files && files->hasFocus());
+        QTest::keyClick(files,Qt::Key_Enter);
+        QCOMPARE(chosen,music.filePath("list.txt"));
+        QTRY_VERIFY(!qApp->activeModalWidget());
+        TvFiles::choose(&w,"音源",{"*.js"},[&](const QString &path){chosen=path;});
+        QTRY_VERIFY(qApp->activeModalWidget());
+        QTest::keyClick(qApp->activeModalWidget(),Qt::Key_Back);
+        QTRY_VERIFY(!qApp->activeModalWidget());
+        QCOMPARE(chosen,music.filePath("list.txt"));
+    }
     void compactLayout() {
         Window w;
         w.resize(360,640);

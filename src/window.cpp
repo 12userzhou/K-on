@@ -2,6 +2,7 @@
 #include "lyrics.hpp"
 #ifdef QINGYIN_EMBEDDED
 #include "spotify.hpp"
+#include "tvfiles.hpp"
 #endif
 #include <utility>
 #include <QApplication>
@@ -55,7 +56,7 @@ Window::Window(QWidget *parent) : QWidget(parent)
 #endif
 {
     setObjectName("root");
-    setWindowTitle("轻音");
+    setWindowTitle("K-on");
     setWindowIcon(QIcon(":/qingyin.svg"));
     setAcceptDrops(true);
     setStyleSheet(::styleSheet(colors()));
@@ -90,6 +91,9 @@ Window::Window(QWidget *parent) : QWidget(parent)
     choose(source);
 #endif
     updatePlayer();
+#ifdef QINGYIN_EMBEDDED
+    setupNavigation();
+#endif
 }
 Window::~Window() {
 #ifndef QINGYIN_LOCAL_ONLY
@@ -117,7 +121,7 @@ void Window::setup() {
     auto top=row(13);top->setContentsMargins(20,16,20,15);
     auto brand=row(8);
     logo=label("");logo->setPixmap(QIcon(":/qingyin.svg").pixmap(30,30));
-    auto *name=label("轻音","brand");
+    auto *name=label("K-on","brand");
     brand->addWidget(logo);brand->addWidget(name);
     top->addLayout(brand);top->addSpacing(3);
 #ifdef QINGYIN_LOCAL_ONLY
@@ -165,19 +169,25 @@ void Window::setup() {
         if(!queueView && page.op=="imported")
             menu.addAction("删除此本机歌单…",[this]{removeImported(page.item);});
         menu.addSeparator();
+#ifdef QINGYIN_EMBEDDED
+        if(television) menu.addAction(glyph("folder",colors().second,17),"电视音乐目录",this,&Window::openTelevisionMusic);
+#endif
         QString audioTitle="选择本地音频…";
 #ifndef QINGYIN_EMBEDDED
         audioTitle+="\tCtrl+O";
 #endif
-        menu.addAction(glyph("folder",colors().second,17),audioTitle,this,&Window::openDialog);
+#ifdef QINGYIN_EMBEDDED
+        if(!television || TvFiles::hasDocumentPicker())
+#endif
+            menu.addAction(glyph("folder",colors().second,17),audioTitle,this,&Window::openDialog);
         menu.addAction("选择本地歌词…",this,&Window::chooseLyrics)->setEnabled(!now().isEmpty());
 #ifndef QINGYIN_EMBEDDED
         menu.addAction("用文件管理器打开音乐文件夹",[this]{
             auto dir=QStandardPaths::writableLocation(QStandardPaths::MusicLocation);
             if(!QFileInfo(dir).isDir()) dir=QDir::homePath();
             if(!QDesktopServices::openUrl(QUrl::fromLocalFile(dir)))
-                showNotice("无法打开文件管理器。请将本地音乐拖入轻音。");
-            else showNotice("从文件管理器把音乐文件拖入轻音即可播放。",4500);
+                showNotice("无法打开文件管理器。请将本地音乐拖入 K-on。");
+            else showNotice("从文件管理器把音乐文件拖入 K-on 即可播放。",4500);
         });
 #endif
         menu.addAction("LX Music 音源…",this,&Window::sourceDialog);
@@ -187,9 +197,10 @@ void Window::setup() {
             dialog->setAttribute(Qt::WA_DeleteOnClose);
             dialog->open();
 #else
-            auto program=QCoreApplication::applicationDirPath()+"/qingyin-spotify";
 #ifdef Q_OS_WIN
-            program+=".exe";
+            auto program=QCoreApplication::applicationDirPath()+"/K-on-Spotify.exe";
+#else
+            auto program=QCoreApplication::applicationDirPath()+"/qingyin-spotify";
 #endif
             if(!QProcess::startDetached(program,{})) showNotice("无法启动 Spotify 登录窗口，请检查安装文件。");
 #endif
@@ -501,18 +512,20 @@ Obj Window::args(QString p,QString op) {
 }
 void Window::layoutCatalogHeader() {
 #ifdef QINGYIN_EMBEDDED
-    logo->hide();
-    brandName->hide();
+    logo->setVisible(television && width()>=900);
+    brandName->setVisible(television && width()>=900);
     catalogHeader->setContentsMargins(8,8,10,7);
     catalogHeader->setSpacing(5);
-    const bool landscape=width()>=570 && height()<520;
+    const bool landscape=(width()>=570 && height()<520) || (television && width()>=760);
     headerRows->setDirection(landscape?QBoxLayout::LeftToRight:QBoxLayout::TopToBottom);
+    headerRows->setStretch(0,television && landscape?1:0);
     headerRows->setStretch(1,landscape?1:0);
     queryRow->setContentsMargins(landscape?0:12,landscape?7:0,12,8);
     emptyIcon->setVisible(height()>=440);
     emptyInfo->setVisible(height()>=385 || (landscape && now().isEmpty()));
-    menuButton->setFixedSize(36,36);
-    loginButton->setFixedHeight(36);
+    const int controlSize=television?42:36;
+    menuButton->setFixedSize(controlSize,controlSize);
+    loginButton->setFixedHeight(controlSize);
     if(source=="lx") loginButton->setText("添加音源");
     importButton->setVisible(lxCatalog->isHidden() || width()>=540);
     count->setVisible(width()>=375 && (lxCatalog->isHidden() || width()>=510));
@@ -577,7 +590,7 @@ void Window::saveAuth(QString p,const Obj &auth) {
             return;
         }
         settings.setValue(p+"/remember",ok);
-        if(!ok) showNotice("系统密钥环不可用，这次登录只保留到退出轻音。");
+        if(!ok) showNotice("系统密钥环不可用，这次登录只保留到退出 K-on。");
     });
 }
 void Window::restoreAuth(QString p) {
@@ -604,7 +617,7 @@ void Window::forgetAuth(const QString &p) {
         updateAccount();
         // The empty library was showing a busy state while the keyring was clearing.
         if(source==p && page.op=="library" && !accounts.contains(p) && !queueView) render();
-        if(!r["ok"].toBool()) showNotice("密钥环清理失败。可在系统密钥管理器中删除“轻音”对应条目。",0);
+        if(!r["ok"].toBool()) showNotice("密钥环清理失败。可在系统密钥管理器中删除“K-on”对应条目。",0);
     });
 }
 #endif
@@ -907,7 +920,7 @@ void Window::render(bool reset) {
         else if(folders && source=="lx") showSourceHome();
         else if(folders && !supportsLogin(source))
             setEmpty("search","搜索"+nameOf(source),source=="kw"?
-                "搜索歌曲或粘贴酷我公开歌单链接。账号与会员播放在官网窗口使用，轻音可选用已授权的 LX 音源。":
+                "搜索歌曲或粘贴酷我公开歌单链接。账号与会员播放在官网窗口使用，K-on 可选用已授权的 LX 音源。":
                 "输入歌曲或歌手名。可导入获授权的音源播放，账号服务请在官网使用。","管理音源","sources");
         else if(folders && expiredAccounts.contains(source))
             setEmpty("user","登录已失效","重新登录"+nameOf(source)+"后即可继续使用。","重新登录","login");
@@ -984,7 +997,20 @@ bool Window::eventFilter(QObject *target,QEvent *event) {
     }
     return QWidget::eventFilter(target,event);
 }
+#ifdef QINGYIN_EMBEDDED
+void Window::openTelevisionMusic() {
+    if(!openFiles(TvFiles::paths({"*"}),false)) {
+        showNotice("电视音乐目录中没有可播放的音频。"+TvFiles::instructions(),14000);
+        return;
+    }
+    list->setCurrentRow(0);
+    list->setFocus(Qt::TabFocusReason);
+}
+#endif
 void Window::openDialog() {
+#ifdef QINGYIN_EMBEDDED
+    if(television && !TvFiles::hasDocumentPicker()) {openTelevisionMusic();return;}
+#endif
     // A portal can stay open while a media controller sends Quit. Keep the
     // main event loop in charge of both the window and the chooser lifetime.
     if(auto *existing=findChild<QFileDialog *>("audioChooser")) {

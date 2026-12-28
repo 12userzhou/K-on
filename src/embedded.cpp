@@ -365,7 +365,7 @@ class RequestJob final:public QThread {
             auto answer=QByteArray(valid?"HTTP/1.1 200 OK":"HTTP/1.1 400 Bad Request");
             answer+="\r\nContent-Type: text/plain; charset=utf-8\r\nCache-Control: no-store\r\n"
                     "Referrer-Policy: no-referrer\r\nConnection: close\r\n\r\n";
-            answer+=valid?"已收到授权结果，请返回轻音。":"请求无效。";
+            answer+=valid?"已收到授权结果，请返回 K-on。":"请求无效。";
             clientSocket->write(answer);
             clientSocket->waitForBytesWritten(600);
             clientSocket->disconnectFromHost();

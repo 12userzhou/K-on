@@ -218,10 +218,10 @@ public final class PlatformLogin extends Activity {
         frame.addView(bar);
         button(bar, "取消", v -> complete("cancelled"));
         button(bar, "重试", v -> { opened = false; web.loadUrl(origin); });
-        button(bar, "授权轻音", v -> approve()).setTextColor(Color.rgb(5, 113, 90));
+        button(bar, "授权 K-on", v -> approve()).setTextColor(Color.rgb(5, 113, 90));
         label = new TextView(this);
         label.setTextSize(13);
-        label.setText("请在官网登录。点「授权轻音」才会把本次登录用于轻音。");
+        label.setText("请在官网登录。点「授权 K-on」才会把本次登录用于 K-on。");
         frame.addView(label);
         web = new WebView(this);
         frame.addView(web, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
@@ -261,7 +261,7 @@ public final class PlatformLogin extends Activity {
                     label.setText("已拦截非登录页面，可返回官网重试。");
                     return;
                 }
-                label.setText(uri.getHost() + "  ·  仅当你点「授权轻音」时才同步本次登录。");
+                label.setText(uri.getHost() + "  ·  仅当你点「授权 K-on」时才同步本次登录。");
             }
             @Override public void onPageFinished(WebView view, String url) {
                 if (finished || opened || !origin.equals(url) || !origin.equals(view.getUrl())) return;

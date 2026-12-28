@@ -1,13 +1,12 @@
 [Desktop Entry]
 Type=Application
-Name=轻音
-Name[en]=Qingyin
+Name=K-on
 GenericName=音乐播放器
 Comment=搜索在线音乐、收听个人歌单和本地音频
-Exec=qingyin %F
+Exec=K-on %F
 Icon=qingyin
 Terminal=false
 Categories=AudioVideo;Audio;Player;Qt;
-Keywords=Music;Kugou;Bodian;Qingyin;LX Music;Spotify;歌词;酷狗;波点;QQ音乐;网易云;哔哩哔哩;酷我;咪咕;
+Keywords=Music;Kugou;Bodian;Qingyin;轻音;LX Music;Spotify;歌词;酷狗;波点;QQ音乐;网易云;哔哩哔哩;酷我;咪咕;
 MimeType=audio/mpeg;audio/flac;audio/x-wav;audio/ogg;audio/x-opus+ogg;audio/aac;audio/mp4;audio/x-ms-wma;audio/x-aiff;audio/x-ape;
 StartupWMClass=qingyin

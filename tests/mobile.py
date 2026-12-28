@@ -11,7 +11,8 @@ from zipfile import ZipFile
 
 
 # ELF class, e_machine, minimum PT_LOAD alignment.
-ABIS = {"arm64-v8a": (2, 183, 16384), "x86_64": (2, 62, 16384), "x86": (1, 3, 4096)}
+ABIS = {"arm64-v8a": (2, 183, 16384), "armeabi-v7a": (1, 40, 4096),
+        "x86_64": (2, 62, 16384), "x86": (1, 3, 4096)}
 
 
 def require(condition, message):
@@ -61,11 +62,21 @@ def check_android(path, signer, abi):
         require(digests == [signer.lower()], "Unexpected Android signing certificate")
     result = subprocess.check_output([android_tool("aapt"), "dump", "badging", path], encoding="utf-8")
     require(f"native-code: '{abi}'" in result.splitlines(), f"Expected a single {abi} APK")
-    require("package: name='org.qingyin.player'" in result and "application-label:'轻音'" in result,
+    require("package: name='org.qingyin.player'" in result and "application-label:'K-on'" in result,
             "Unexpected Android identity")
     require("sdkVersion:'28'" in result and "targetSdkVersion:'36'" in result and
             "launchable-activity: name='org.qtproject.qt.android.bindings.QtActivity'" in result and
             "application-debuggable" not in result, "Expected a launchable Android release for APIs 28 to 36")
+    require("leanback-launchable-activity: name='org.qtproject.qt.android.bindings.QtActivity'" in result,
+            "Expected Android TV launcher")
+    for feature in ("android.hardware.touchscreen", "android.software.leanback"):
+        require(f"uses-feature-not-required: name='{feature}'" in result, f"{feature} must be optional")
+    banner = re.search(r"^application: .*banner='([^']+)'", result, re.M)
+    require(banner, "Missing TV banner")
+    with ZipFile(path) as apk:
+        png = apk.read(banner.group(1))
+        require(png.startswith(b"\x89PNG\r\n\x1a\n") and struct.unpack_from(">II", png, 16) == (320, 180),
+                "Expected 320x180 TV banner")
     permissions = set(re.findall(r"^uses-permission[^:]*: name='([^']+)'", result, re.M))
     # AndroidX adds a signature-only receiver permission private to this app.
     expected = {"android.permission.INTERNET", "android.permission.FOREGROUND_SERVICE",
@@ -85,7 +96,7 @@ def check_android(path, signer, abi):
         if name == "PlaybackService":
             require(re.search(r"android:foregroundServiceType\([^)]*\)=\(type 0x1[01]\)0x2\b", matches[0]),
                     "Android playback service must use only the mediaPlayback type")
-    require("versionCode='2' versionName='1.1.0'" in result, "Unexpected Android version")
+    require("versionCode='3' versionName='1.2.0'" in result, "Unexpected Android version")
     return {"libssl_3.so", "libcrypto_3.so"} | {
         f"lib{lib}_{abi}.so" for lib in ("qingyin", "Qt6Widgets", "Qt6Multimedia", "Qt6Network",
                                         "plugins_platforms_qtforandroid", "plugins_multimedia_ffmpegmediaplugin",
@@ -99,7 +110,7 @@ def check_harmony(archive):
     module = manifest["module"]
     require(module.get("requestPermissions") == [{"name": "ohos.permission.INTERNET"}],
             "Unexpected HarmonyOS permissions")
-    require(manifest["app"].get("versionCode") == 10100 and manifest["app"].get("versionName") == "1.1.0",
+    require(manifest["app"].get("versionCode") == 10200 and manifest["app"].get("versionName") == "1.2.0",
             "Unexpected HarmonyOS version")
     require(module.get("mainElement") == "QAbility" and "ets/modules.abc" in archive.namelist(),
             "Missing HarmonyOS entry point")
@@ -119,7 +130,7 @@ def check(path, signer=None, abi="arm64-v8a"):
         require(len(set(names)) == len(names), "Duplicate archive entries")
         if path.suffix == ".apk":
             dex = [archive.read(n) for n in names if re.fullmatch(r"classes\d*\.dex", n)]
-            for name in ("PlatformLogin", "PlaybackService"):
+            for name in ("PlatformLogin", "PlaybackService", "RemoteEditor"):
                 descriptor = f"Lorg/qingyin/player/{name};".encode()
                 require(any(descriptor in data for data in dex), f"Missing Android {name} implementation")
         # An APK v2+ or a signed HAP has an extra signing block before the ZIP directory.

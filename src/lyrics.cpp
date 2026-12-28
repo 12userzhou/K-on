@@ -131,7 +131,11 @@ LyricsPage::LyricsPage(QWidget *parent):QWidget(parent) {
     lines->setAccessibleName("歌词");
     lines->setObjectName("lyricLines");
     lines->setSelectionMode(QAbstractItemView::NoSelection);
+#ifdef QINGYIN_EMBEDDED
+    lines->setFocusPolicy(Qt::TabFocus);
+#else
     lines->setFocusPolicy(Qt::NoFocus);
+#endif
     lines->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     lines->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
     QScroller::grabGesture(lines->viewport(),QScroller::TouchGesture);
@@ -233,5 +237,6 @@ void LyricsPage::sync(qint64 position) {
     auto font=lines->font();
     font.setWeight(QFont::Bold);
     item->setFont(font);
-    lines->scrollToItem(item,QAbstractItemView::PositionAtCenter);
+    // Let a remote browse other lines without the playback tick stealing focus.
+    if(!lines->hasFocus()) lines->scrollToItem(item,QAbstractItemView::PositionAtCenter);
 }

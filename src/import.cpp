@@ -1,4 +1,7 @@
 #include "window.hpp"
+#ifdef QINGYIN_EMBEDDED
+#include "tvfiles.hpp"
+#endif
 #include <QApplication>
 #include <QCheckBox>
 #include <QClipboard>
@@ -185,7 +188,7 @@ void Window::openImported(const Obj &entry) {
 void Window::removeImported(const Obj &entry) {
     const auto path=diskPath(entry["saved"].toString());
     if(path.isEmpty() || QFileInfo(path).isSymLink()) return;
-    if(!confirmRemoval(this,"删除本机歌单","仅从轻音移除此歌单，平台账号和播放队列会保留。确认删除？")) return;
+    if(!confirmRemoval(this,"删除本机歌单","仅从 K-on 移除此歌单，平台账号和播放队列会保留。确认删除？")) return;
     if(!QFile::remove(path)) {showNotice("无法删除本机歌单。");return;}
     history.clear();
     showImported();
@@ -289,6 +292,13 @@ class PlaylistTransfer final : public QDialog {
         status->clear();
     }
     void readFile() {
+#ifdef QINGYIN_EMBEDDED
+        if(w->television && !TvFiles::hasDocumentPicker()) {
+            TvFiles::choose(this,"选择曲目清单",{"*.txt","*.csv","*.tsv","*.m3u","*.m3u8"},
+                            [this](QString path){readTrackList(path);});
+            return;
+        }
+#endif
         auto *f=new QFileDialog(this,"选择曲目清单");
         f->setAttribute(Qt::WA_DeleteOnClose);
         f->setFileMode(QFileDialog::ExistingFile);
@@ -304,16 +314,19 @@ class PlaylistTransfer final : public QDialog {
 #ifdef Q_OS_ANDROID
             if(url.scheme()=="content") path=url.toString(QUrl::FullyEncoded);
 #endif
-            QFile file(path);
-            if(path.isEmpty() || !file.open(QIODevice::ReadOnly)) {status->setText("无法读取所选文件。");return;}
-            const auto data=file.read(512*1024+1);
-            if(!data.isValidUtf8() || data.size()>512*1024 || data.contains('\0') || file.error()!=QFile::NoError) {
-                status->setText("请选择不超过 512 KiB 的 UTF-8 文本。");return;
-            }
-            input->setPlainText(QString::fromUtf8(data));
-            status->clear();
+            readTrackList(path);
         });
         f->open();
+    }
+    void readTrackList(const QString &path) {
+        QFile file(path);
+        if(path.isEmpty() || !file.open(QIODevice::ReadOnly)) {status->setText("无法读取所选文件。");return;}
+        const auto data=file.read(512*1024+1);
+        if(!data.isValidUtf8() || data.size()>512*1024 || data.contains('\0') || file.error()!=QFile::NoError) {
+            status->setText("请选择不超过 512 KiB 的 UTF-8 文本。");return;
+        }
+        input->setPlainText(QString::fromUtf8(data));
+        status->clear();
     }
     void begin() {
         warning.clear();seen.clear();sourceList={};originalTitle.clear();expected=0;
@@ -514,7 +527,7 @@ class PlaylistTransfer final : public QDialog {
         saveTo->clear();
         if(!account.isEmpty() && createProviders.contains(target))
             saveTo->addItem("在"+nameOf(target)+"新建歌单","create");
-        saveTo->addItem("保存在轻音 · 仅本机","local");
+        saveTo->addItem("保存在 K-on · 仅本机","local");
         library->setVisible(supportsLogin(target));
         library->setText(account.isEmpty()?"登录"+nameOf(target)+"后写入账号…":"加载我的歌单…");
         showTarget();
@@ -832,4 +845,7 @@ void Window::importPlaylist(const Obj &from) {
     const auto item=!from.isEmpty()?from:(!queueView && (page.op=="tracks" || page.op=="imported"))?page.item:Obj();
     auto *dialog=new PlaylistTransfer(this,item);
     dialog->open();
+#ifdef QINGYIN_EMBEDDED
+    if(television) dialog->findChild<QComboBox *>("importMode")->setFocus(Qt::TabFocusReason);
+#endif
 }

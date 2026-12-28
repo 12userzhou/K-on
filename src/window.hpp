@@ -86,6 +86,11 @@ private:
     QHash<QString,QString> lxCatalogDevices;
     QHBoxLayout *catalogHeader=nullptr;
 #ifdef QINGYIN_EMBEDDED
+    friend class RemoteNavigation;
+    bool television=false;
+    void setupNavigation();
+    void enableTelevision();
+    void openTelevisionMusic();
     QBoxLayout *headerRows=nullptr;
     QHBoxLayout *queryRow=nullptr;
 #endif
@@ -142,6 +147,7 @@ private:
     void setup();
 #ifdef Q_OS_ANDROID
     void setupAndroidPlayback();
+    bool editWithRemote(QWidget *field);
     bool requestAudioFocus();
     bool backgroundPlayback();
 #endif

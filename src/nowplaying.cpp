@@ -1,5 +1,8 @@
 #include "window.hpp"
 #include "lyrics.hpp"
+#ifdef QINGYIN_EMBEDDED
+#include "tvfiles.hpp"
+#endif
 #include <QDir>
 #include <QFileDialog>
 #include <QMediaMetaData>
@@ -99,6 +102,16 @@ void Window::updateLyrics(bool reload) {
 }
 void Window::chooseLyrics() {
     if(now().isEmpty() || findChild<QFileDialog *>("lyricChooser")) return;
+#ifdef QINGYIN_EMBEDDED
+    if(television && !TvFiles::hasDocumentPicker()) {
+        TvFiles::choose(this,"选择本地歌词",{"*.lrc","*.txt"},[this,key=rowKey(now()),serial=trackSerial](QString path){
+            if(serial!=trackSerial || now().isEmpty() || rowKey(now())!=key) return;
+            if(!nowPlaying->isChecked()) {lyricKey=key;showLyrics(true);}
+            loadLyricFile(path);
+        });
+        return;
+    }
+#endif
     auto *picker=new QFileDialog(this,"选择本地歌词");
 #ifdef Q_OS_ANDROID
     // Document providers disagree on the MIME type of LRC. Validate the

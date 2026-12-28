@@ -1,4 +1,4 @@
-"""Launch an installed Qingyin desktop entry with a silent, local WAV."""
+"""Launch an installed K-on desktop entry with a silent, local WAV."""
 import os
 import subprocess
 import sys
@@ -35,6 +35,8 @@ def check(prefix, directory):
     # Ubuntu 24.04 exposes get_filename as an unbound GioUnix function.
     # The underlying GObject property works with both Gio and GioUnix.
     assert entry and Path(entry.props.filename).resolve() == prefix / "share/applications/qingyin.desktop"
+    assert entry.get_name() == "K-on" and entry.get_executable() == "K-on"
+    assert (prefix / "bin/K-on").samefile(prefix / "bin/qingyin")
     assert entry.get_icon().to_string() == "qingyin"
     assert (prefix / "share/icons/hicolor/scalable/apps/qingyin.svg").is_file()
     wav = directory / "测试 空格.wav"
@@ -43,7 +45,7 @@ def check(prefix, directory):
         audio.writeframes(bytes(16000 * 15))
 
     if not entry.launch([Gio.File.new_for_path(str(wav))], None):
-        raise AssertionError("Could not launch Qingyin")
+        raise AssertionError("Could not launch K-on")
     wait_for(lambda: bus.name_has_owner(name))
     obj = bus.get_object(name, "/org/mpris/MediaPlayer2")
     root = dbus.Interface(obj, "org.mpris.MediaPlayer2")

@@ -375,7 +375,7 @@ void SongDelegate::paint(QPainter *p,const QStyleOptionViewItem &opt,const QMode
         p->drawRoundedRect(r.adjusted(0,1,0,-1),8,8);
     }
     auto label=[&](QString value,int x,int top,int w,int h,int size,QString fg,bool bold=false,Qt::Alignment alignment=Qt::AlignLeft) {
-        auto f=opt.font; f.setPixelSize(size); f.setWeight(bold?QFont::DemiBold:QFont::Normal);
+        auto f=opt.font; f.setPixelSize(size+(television?3:0)); f.setWeight(bold?QFont::DemiBold:QFont::Normal);
         p->setFont(f);p->setPen(QColor(fg));
         p->drawText(QRect(x,top,w,h),alignment|Qt::AlignVCenter,QFontMetrics(f).elidedText(value,Qt::ElideRight,w));
     };
@@ -384,8 +384,8 @@ void SongDelegate::paint(QPainter *p,const QStyleOptionViewItem &opt,const QMode
     else label(QString::number(idx.row()+1),2,y-10,40,20,12,c.muted,false,Qt::AlignHCenter);
     const bool compact=right<460;
     const int textWidth=right-46-(compact?48:isQueue?202:128);
-    label(item["title"].toString(),46,y-21,textWidth,23,14,current?c.accent:c.text,true);
-    label(infoOf(item),46,y+1,textWidth,21,12,c.second);
+    label(item["title"].toString(),46,y-(television?26:21),textWidth,television?27:23,14,current?c.accent:c.text,true);
+    label(infoOf(item),46,y+1,textWidth,television?25:21,12,c.second);
     if(isQueue && !compact) label(nameOf(item["provider"].toString()),right-198,y-10,84,20,12,c.muted);
     if(!compact && item["seconds"].toInt()>0)
         label(stamp(item["seconds"].toInteger()*1000),right-108,y-10,54,20,12,c.muted,false,Qt::AlignRight);

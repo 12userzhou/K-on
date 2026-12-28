@@ -31,7 +31,7 @@ qt_add_resources(player_ui embedded_provider PREFIX "/embedded" BASE "${CMAKE_CU
 target_compile_definitions(player_ui PUBLIC QINGYIN_EMBEDDED)
 target_sources(player_ui PRIVATE src/embedded.cpp)
 target_link_libraries(player_ui PUBLIC Qt6::Network PRIVATE qingyin_js ZLIB::ZLIB)
-target_sources(player_core PRIVATE src/spotify.cpp)
+target_sources(player_core PRIVATE src/spotify.cpp src/navigation.cpp src/tvfiles.cpp)
 if(ANDROID)
     set(QINGYIN_ANDROID_TLS "${CMAKE_CURRENT_SOURCE_DIR}/build-android-tls/${ANDROID_ABI}" CACHE PATH "OpenSSL 3 for Android")
     foreach(lib IN ITEMS crypto ssl)

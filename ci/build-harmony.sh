@@ -25,4 +25,4 @@ if [[ ! -x "$deploy" ]]; then deploy=$(command -v harmonydeployqt); fi
 hap="$build/hap/entry/build/default/outputs/default/entry-default-unsigned.hap"
 test -s "$hap"
 python3 tests/mobile.py "$hap"
-cp "$hap" "$build/qingyin-arm64-unsigned.hap"
+cp "$hap" "$build/K-on-arm64-unsigned.hap"
