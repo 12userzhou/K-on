@@ -1,11 +1,12 @@
 """Check the actual mobile packages, including merged permissions and libraries."""
+import argparse
 import json
 import os
 from pathlib import Path
 import re
 import shutil
+import struct
 import subprocess
-import sys
 from zipfile import ZipFile
 
 
@@ -14,15 +15,43 @@ def require(condition, message):
         raise SystemExit(message)
 
 
-def check_android(path):
+def android_tool(name):
     sdk = os.environ.get("ANDROID_SDK_ROOT") or os.environ.get("ANDROID_HOME")
-    aapt = shutil.which("aapt")
-    if not aapt and sdk:
-        candidates = sorted((Path(sdk) / "build-tools").glob("*/aapt"))
+    if sdk:
+        candidates = sorted((Path(sdk) / "build-tools").glob(f"*/{name}"))
         if candidates:
-            aapt = str(candidates[-1])
-    require(aapt, "Install Android build-tools and set ANDROID_SDK_ROOT")
-    result = subprocess.check_output([aapt, "dump", "badging", path], encoding="utf-8")
+            return str(candidates[-1])
+    tool = shutil.which(name)
+    require(tool, f"Install Android build-tools with {name} and set ANDROID_SDK_ROOT")
+    return tool
+
+
+def check_android_elf(binary, name):
+    # ELF64 PT_LOAD file and memory offsets must match within a page, even
+    # after the Android Gradle plugin has stripped the bundled libraries.
+    require(len(binary) >= 64, f"Truncated ELF header in {name}")
+    offset = struct.unpack_from("<Q", binary, 32)[0]
+    size, count = struct.unpack_from("<HH", binary, 54)
+    require(size == 56 and offset + size * count <= len(binary), f"Invalid program headers in {name}")
+    loads = 0
+    for index in range(count):
+        kind, _, start, address, _, _, _, align = struct.unpack_from("<II6Q", binary, offset + size * index)
+        if kind == 1:
+            loads += 1
+            require(align >= 16384 and align & (align - 1) == 0 and (start - address) % align == 0,
+                    f"Invalid 16 KiB PT_LOAD alignment in {name} segment {index}")
+    require(loads, f"No loadable segments in {name}")
+
+
+def check_android(path, signer):
+    subprocess.run([android_tool("zipalign"), "-c", "-P", "16", "4", path], check=True)
+    if signer is not None:
+        require(re.fullmatch(r"[0-9a-fA-F]{64}", signer), "Expected a SHA-256 certificate fingerprint")
+        report = subprocess.check_output([android_tool("apksigner"), "verify", "--print-certs", path],
+                                         encoding="utf-8")
+        digests = re.findall(r"^Signer #\d+ certificate SHA-256 digest: (\w+)$", report, re.M)
+        require(digests == [signer.lower()], "Unexpected Android signing certificate")
+    result = subprocess.check_output([android_tool("aapt"), "dump", "badging", path], encoding="utf-8")
     require("package: name='org.qingyin.player'" in result and "application-label:'轻音'" in result,
             "Unexpected Android identity")
     require("sdkVersion:'28'" in result and "targetSdkVersion:'36'" in result and
@@ -48,11 +77,12 @@ def check_harmony(archive):
             "libentry.so", "libohosmediaplugin.so"}
 
 
-def check(path):
+def check(path, signer=None):
     require(path.suffix in {".apk", ".hap"}, "Pass an APK or HAP")
+    require(signer is None or path.suffix == ".apk", "Certificate verification is only supported for APKs")
     with ZipFile(path) as archive:
         require(archive.testzip() is None, "Damaged archive")
-        expected = check_android(path) if path.suffix == ".apk" else check_harmony(archive)
+        expected = check_android(path, signer) if path.suffix == ".apk" else check_harmony(archive)
         names = archive.namelist()
         require(len(set(names)) == len(names), "Duplicate archive entries")
         # An APK v2+ or a signed HAP has an extra signing block before the ZIP directory.
@@ -61,8 +91,9 @@ def check(path):
             raw.seek(last.header_offset + 26)
             header_length = 30 + int.from_bytes(raw.read(2), "little") + int.from_bytes(raw.read(2), "little")
         end = last.header_offset + header_length + last.compress_size
-        require(archive.start_dir - end in ({12, 16, 20, 24} if last.flag_bits & 8 else {0}),
-                "Unexpected signature or data before the ZIP directory")
+        if signer is None:
+            require(archive.start_dir - end in ({12, 16, 20, 24} if last.flag_bits & 8 else {0}),
+                    "Unexpected signature or data before the ZIP directory")
         roots = {os.fsencode(str(directory) + "/") for directory in (Path.home(), Path.cwd())
                  if directory != directory.parent}
         libraries = {Path(n).name for n in names if n.endswith(".so")}
@@ -77,9 +108,15 @@ def check(path):
                 header = binary[:20]
                 require("/arm64-v8a/" in name and header[:6] == b"\x7fELF\x02\x01" and
                         int.from_bytes(header[18:20], "little") == 183, f"Wrong CPU architecture in {name}")
-    print(f"{path.name}: unsigned release, ARM64 player, Qt multimedia, host paths and permissions passed")
+                if path.suffix == ".apk":
+                    check_android_elf(binary, name)
+    status = "verified signed" if signer is not None else "unsigned"
+    print(f"{path.name}: {status} release, ARM64 player, Qt multimedia, host paths and permissions passed")
 
 
 if __name__ == "__main__":
-    require(len(sys.argv) == 2, "Usage: python3 tests/mobile.py <package.apk|package.hap>")
-    check(Path(sys.argv[1]))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("package", type=Path)
+    parser.add_argument("--signer-sha256", help="require a signed APK with this certificate digest (hex)")
+    args = parser.parse_args()
+    check(args.package, args.signer_sha256)

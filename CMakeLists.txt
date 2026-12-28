@@ -48,11 +48,21 @@ qt_add_executable(qingyin WIN32 src/main.cpp assets/assets.qrc)
 target_link_libraries(qingyin PRIVATE player_core)
 if(ANDROID)
     qt_policy(SET QTP0002 NEW)
+    # NDK r27's strip moves a PT_LOAD segment in Qt's prebuilt libavformat
+    # without adjusting its virtual address. Keep the original ELF layout.
+    set(apk_template "${CMAKE_CURRENT_BINARY_DIR}/qingyin-apk-template")
+    configure_file(android/AndroidManifest.xml "${apk_template}/AndroidManifest.xml" COPYONLY)
+    configure_file(android/res/drawable/qingyin.xml "${apk_template}/res/drawable/qingyin.xml" COPYONLY)
+    set(qt_gradle "${QT6_INSTALL_PREFIX}/${QT6_INSTALL_DATA}/src/android/templates/build.gradle")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${qt_gradle}")
+    file(READ "${qt_gradle}" gradle)
+    string(APPEND gradle "\nandroid.packaging.jniLibs.keepDebugSymbols.add('**/libavformat.so')\n")
+    file(CONFIGURE OUTPUT "${apk_template}/build.gradle" CONTENT "${gradle}" @ONLY)
     set_target_properties(qingyin PROPERTIES QT_ANDROID_PACKAGE_NAME "org.qingyin.player"
         QT_ANDROID_APP_NAME "轻音" QT_ANDROID_VERSION_NAME "${PROJECT_VERSION}"
         QT_ANDROID_COMPILE_SDK_VERSION 36 QT_ANDROID_TARGET_SDK_VERSION 36
         QT_ANDROID_SDK_BUILD_TOOLS_REVISION "36.0.0"
-        QT_ANDROID_PACKAGE_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/android")
+        QT_ANDROID_PACKAGE_SOURCE_DIR "${apk_template}")
 elseif(CMAKE_SYSTEM_NAME STREQUAL "OHOS")
     # Keep Qt's matching ArkTS runtime and use a launcher-only module. The
     # generic template advertises file sharing and adds all Qt permissions.

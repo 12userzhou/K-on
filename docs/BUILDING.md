@@ -74,6 +74,25 @@ python3 tests/mobile.py build-android/android-build/qingyin.apk
 
 `build-android/android-build/qingyin.apk` 是未签名发布包。调试模拟器可使用匹配的 Android x86_64 Qt 套件、`-DANDROID_ABI=x86_64` 和 `-DCMAKE_BUILD_TYPE=Debug`，另建目录。不要把调试密钥、调试包或本机配置纳入发布。
 
+### Android 发布签名和校验
+
+安装请到 [Releases](https://github.com/12userzhou/qingyin/releases/latest) 下载签名版 APK。轻音的 Android 包名为 `org.qingyin.player`，正式版签名证书的 SHA-256 指纹为 `091b2e437a9719ae18b71a443e6d88c4d90e3d3a29d9a4c94e1d642e887b5623`。可用以下命令核对下载的 APK，替换文件名即可。
+
+```bash
+python3 tests/mobile.py --signer-sha256 091b2e437a9719ae18b71a443e6d88c4d90e3d3a29d9a4c94e1d642e887b5623 qingyin-1.0.0-android-arm64.apk
+```
+
+发布者应先核对构建提交和制品摘要，再运行未签名包检查。测试会检查 ZIP 对齐和所有 ARM64 库的 ELF 加载段。打包时保留 Qt 自带的 `libavformat.so`，以避免 NDK 27 的二次剥离破坏段对齐。使用受控环境中的发布密钥签名，密码由工具交互读取。
+
+```bash
+tools="$ANDROID_HOME/build-tools/36.0.0"
+"$tools/apksigner" sign --ks "$KEYSTORE" --ks-key-alias "$KEY_ALIAS" \
+  --v4-signing-enabled false --out "$SIGNED_APK" "$UNSIGNED_APK"
+python3 tests/mobile.py --signer-sha256 "$CERT_SHA256" "$SIGNED_APK"
+```
+
+`CERT_SHA256` 应来自预先确认的发布证书。签名后勿重新压缩或对齐 APK。只上传验签通过的成品，按最终文件生成 `SHA256SUMS`。私钥和密码保留在发布者本机并加密备份，后续版本沿用该密钥并递增 Android 版本号。若设备上装过其他签名的同包名版本，请先备份所需数据，再卸载旧版并安装正式版。
+
 ## HarmonyOS ARM64
 
 这是使用 Qt OHOS 平台插件、ArkTS 入口和系统多媒体后端的原生 HAP。构建主机为 Linux x64，使用 Qt 6.12.1 主机包、HarmonyOS 6.1.1 命令行工具、JDK 21、Ninja、Meson、pkg-config、Python 3、curl、tar 和 xz。主机 Qt 必须提供 `harmonydeployqt`、`moc`、`qsb`。无桌面环境的 Ubuntu 24.04 也要安装 `libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3`，才能运行着色器工具。根据本机安装位置调整前两行路径。

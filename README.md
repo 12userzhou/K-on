@@ -2,11 +2,13 @@
 
 轻音是一个使用 Qt 6 Widgets 和 Multimedia 的音乐播放器。在 Linux 和 Windows 上，可以按渠道搜索歌曲、打开个人歌单或收藏夹、管理 LX Music 音源。Android 和 HarmonyOS 提供触屏版的本地播放、队列和歌词。桌面网络请求由短时 Node.js 进程处理。
 
+**[下载最新正式版](https://github.com/12userzhou/qingyin/releases/latest)**。Android 9 及以上的 ARM64 手机请在发布页下载已签名的 `.apk`，打开文件即可启动系统安装程序。Actions 里的 `unsigned` 构建包只供开发和签名使用。各版本的校验值见发布页的 `SHA256SUMS`。
+
 | 版本 | 可用功能 | 运行条件 |
 | --- | --- | --- |
 | Linux 桌面 | 在线曲库、原生登录、LX Music、独立 Spotify 登录、本地播放和歌词 | 可选 WebEngine 官网窗口、Secret Service、MPRIS |
 | Windows x64 桌面 | 在线曲库、原生登录、LX Music、独立 Spotify 登录、本地播放和歌词 | 需要 Node.js 24+。没有内嵌官网窗口、密钥环或 MPRIS |
-| Android ARM64 | 系统文件选择器、本地音频、队列、歌词和横竖屏 | APK 使用系统文档授权，最低 API 28。发布包需签名 |
+| Android ARM64 | 系统文件选择器、本地音频、队列、歌词和横竖屏 | Android 9 起，使用系统文档授权。正式版 APK 已签名 |
 | HarmonyOS ARM64 | 系统文件选择器、本地音频、队列和歌词 | 原生 HAP，需兼容 SDK 的设备和签名。尚待真机验收 |
 
 移动版与桌面纯本地版均不包含 Node.js、账号、在线搜索、在线歌词和 LX 脚本。跨平台构建命令和制品说明见[构建指南](docs/BUILDING.md)。
