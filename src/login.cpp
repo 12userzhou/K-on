@@ -213,6 +213,11 @@ void Window::login(QString p,std::function<void()> after) {
                              "请核对手机上的账号和设备提示，再确认登录。","muted");
     lay->addWidget(hint);
     auto *remember=new QCheckBox("记住登录（使用系统密钥环）");
+#ifdef Q_OS_ANDROID
+    remember->setText(television?"记住登录（共用电视勿选）":"记住登录（仅此设备）");
+    remember->setMinimumHeight(36);
+    remember->setAccessibleDescription("使用 Android 密钥库加密保存，其他使用此设备的人也能打开你的账号。");
+#endif
     lay->addWidget(remember,0,Qt::AlignHCenter);
 #ifndef QINGYIN_KEYRING
     remember->hide();
@@ -227,7 +232,7 @@ void Window::login(QString p,std::function<void()> after) {
     retry->setText("刷新");
     retry->setMinimumHeight(36);
     cancel->setMinimumHeight(36);
-    hint->setText(p=="bd"?"波点播放需中国大陆网络。":"请核对账号及设备提示后再授权。");
+    hint->setText(p=="bd"?"波点账号需要波点 App 确认。播放需中国大陆网络。":"请核对账号及设备提示后再授权。");
 #endif
     actions->addWidget(official);
     actions->addStretch();
@@ -249,8 +254,12 @@ void Window::login(QString p,std::function<void()> after) {
         state->setText(pic->isHidden()?"在本机确认后返回 K-on。":"请用另一台设备上的"+nameOf(p)+"扫码。");
     });
     connect(openApp,&QPushButton::clicked,dialog,[=]{
-        state->setText(confirmation->open()?"请在"+nameOf(p)+"确认后返回。未出现确认页可改用扫码。":
-            "无法打开对应 App。请检查是否已安装兼容版本，或切换登录方式。");
+        if(confirmation->open()) {
+            state->setText("请在"+nameOf(p)+"确认后返回。未出现确认页可改用扫码。");
+        } else {
+            showCode->click();
+            state->setText("本机无法打开"+nameOf(p)+"，请用另一台设备上的"+nameOf(p)+"扫码。");
+        }
     });
     connect(official,&QPushButton::clicked,dialog,[this,p,dialog]{
         dialog->reject();
@@ -379,8 +388,8 @@ void Window::login(QString p,std::function<void()> after) {
                 if(loginJob && !television) *confirmation=AppConfirmation::parse(p,r["confirmation"].toString());
                 if(!confirmation->package.isEmpty()) {
                     pic->hide();openApp->show();showCode->show();
-                    showCode->setText("改用扫码");
-                    instructions->setText(p=="bd"?"在波点音乐里用微信、QQ 或已有账号登录，再确认本次请求。":
+                    showCode->setText(p=="bd"?"本机不装波点，用另一台设备扫码":"改用扫码");
+                    instructions->setText(p=="bd"?"当前无法直接用微信或 QQ 登录波点。可以在已登录波点的设备上确认。":
                         "在已登录的"+nameOf(p)+"里核对并确认本次请求。");
                     instructions->show();
                     state->setText("确认后请返回 K-on。未出现确认页可改用扫码。");
@@ -443,7 +452,12 @@ void Window::login(QString p,std::function<void()> after) {
         pages->setCurrentIndex(web?2:sms?1:0);
         hint->setVisible(!sms && !web);
         retry->setVisible(!sms && !web);
+#ifdef QINGYIN_EMBEDDED
+        // Bodian's public website is a download page and cannot log the user in.
+        official->setVisible(p!="bd" && (!web || p=="mg"));
+#else
         official->setVisible(!web || p=="mg");
+#endif
         launch->setEnabled(true);
         clearChoice();
         code->clear();
@@ -460,8 +474,8 @@ void Window::login(QString p,std::function<void()> after) {
             else if(p=="tx") steps="在 QQ 音乐登录框点「账密登录」，也可以切换到微信。";
             else steps="在咪咕官网登录框选择短信、密码或 SIM 登录。";
 #ifdef Q_OS_ANDROID
-            if(p=="tx") steps="在 QQ 音乐官网选择登录方式。可用方式由官网提供。";
-            webSteps->setText(steps+"如官网允许跳转，可用本机应用确认。完成后点「授权 K-on」。");
+            if(p=="tx") steps="无需安装 QQ 音乐。在官网选择 QQ 或微信登录。";
+            webSteps->setText(steps+"官网提供跳转时，可在本机确认。完成后点「授权 K-on」。");
 #else
             webSteps->setText(steps+"完成后，点窗口右上角「授权 K-on 使用本次登录」。");
 #endif

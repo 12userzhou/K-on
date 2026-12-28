@@ -201,7 +201,7 @@ void LyricsPage::setLyrics(const QString &text,qint64 position) {
     lyrics=parseLyrics(text);
     if(lyrics.isEmpty()) return;
     const bool timed=lyrics.first().time>=0;
-    caption->setText(timed?"点击歌词定位":"文本歌词");
+    caption->setText(!timed?"文本歌词":window()->property("television").toBool()?"上下选择歌词 · 确定定位":"点击歌词定位");
     retry->hide();
     empty->hide();
     lines->setUpdatesEnabled(false);

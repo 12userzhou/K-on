@@ -27,7 +27,7 @@ private:
     friend class GuiTests;
     QString workerPath;
     QString nodeProgram;
-#ifdef QINGYIN_KEYRING
+#if defined(QINGYIN_KEYRING) && !defined(Q_OS_ANDROID)
     QString keyringProgram=QStringLiteral("/usr/bin/secret-tool");
 #endif
 };

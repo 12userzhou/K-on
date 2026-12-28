@@ -166,6 +166,7 @@ void Window::setup() {
         QMenu menu(this);
         menu.addAction(glyph("list",colors().accent,17),"导入歌单…",[this]{importPlaylist();});
         menu.addAction("已导入的本机歌单",this,&Window::showImported);
+        if(source=="bd") menu.addAction("浏览波点公开歌单",this,&Window::browseBodian);
         if(!queueView && page.op=="imported")
             menu.addAction("删除此本机歌单…",[this]{removeImported(page.item);});
         menu.addSeparator();
@@ -303,6 +304,7 @@ void Window::setup() {
         else if(emptyAction=="home") goBack();
 #ifndef QINGYIN_LOCAL_ONLY
         else if(emptyAction=="login") login(source);
+        else if(emptyAction=="discover") browseBodian();
         else if(emptyAction=="retry") query(retryMore?page.next:0);
         else if(emptyAction=="sources") sourceDialog();
 #endif
@@ -590,6 +592,7 @@ void Window::saveAuth(QString p,const Obj &auth) {
             return;
         }
         settings.setValue(p+"/remember",ok);
+        settings.sync();
         if(!ok) showNotice("系统密钥环不可用，这次登录只保留到退出 K-on。");
     });
 }
@@ -610,6 +613,7 @@ void Window::restoreAuth(QString p) {
 }
 void Window::forgetAuth(const QString &p) {
     settings.setValue(p+"/remember",false);
+    settings.sync();
     keyringBusy.insert(p);
     updateAccount();
     bridge.keyring("clear",p,{},[this,p](const Obj &r){
@@ -617,7 +621,11 @@ void Window::forgetAuth(const QString &p) {
         updateAccount();
         // The empty library was showing a busy state while the keyring was clearing.
         if(source==p && page.op=="library" && !accounts.contains(p) && !queueView) render();
+#ifdef Q_OS_ANDROID
+        if(!r["ok"].toBool()) showNotice("清除登录时出错，已停用自动登录。可在系统设置中清除 K-on 应用数据。",0);
+#else
         if(!r["ok"].toBool()) showNotice("密钥环清理失败。可在系统密钥管理器中删除“K-on”对应条目。",0);
+#endif
     });
 }
 #endif
@@ -718,7 +726,12 @@ void Window::accountMenu() {
     menu.addAction(source=="bili"?"我的收藏夹":"我的歌单",[this]{home();});
 #ifdef QINGYIN_KEYRING
     if(!settings.value(source+"/remember",false).toBool())
+#ifdef Q_OS_ANDROID
+        menu.addAction("仅在这台设备记住登录",[this,auth]{saveAuth(source,auth);});
+    else menu.addAction("不再记住登录",[this]{forgetAuth(source);});
+#else
         menu.addAction("记在系统密钥环",[this,auth]{saveAuth(source,auth);});
+#endif
 #endif
     menu.addSeparator();
     menu.addAction("退出当前账号",[this]{logout(source);});
@@ -742,6 +755,14 @@ void Window::home() {
     dest.title=!supportsLogin(source)?nameOf(source):source=="bili"?"我的收藏夹":"我的歌单";
     navigate(dest,false);
 }
+void Window::browseBodian() {
+    if(source!="bd") return;
+    Page dest;
+    dest.provider="bd";
+    dest.op="discover";
+    dest.title="波点公开歌单";
+    navigate(dest,page.op!="discover");
+}
 void Window::runSearch() {
     auto query=search->text().trimmed();
     if(query.isEmpty()) {home();return;}
@@ -752,6 +773,9 @@ void Window::runSearch() {
         dest.viaLx=true;
     }
     navigate(dest,page.op!="search");
+#ifdef QINGYIN_EMBEDDED
+    if(television) {submitSearch->setFocus(Qt::TabFocusReason);return;}
+#endif
     search->clearFocus();
 }
 #endif
@@ -770,6 +794,8 @@ void Window::navigate(Page dest,bool remember) {
     queueView=false;loading=false;failed=false;retryMore=false;
     page=std::move(dest);showNotice("");
 #ifndef QINGYIN_LOCAL_ONLY
+    if(page.publicDevice.isEmpty() && (page.op=="discover" || page.item.value("publicList").toBool()))
+        page.publicDevice=QUuid::createUuid().toString(QUuid::Id128);
     bridge.abort(listJob);
     // A saved playlist may belong to another platform. Use that platform's
     // login and search while viewing it, then restore the previous page.
@@ -777,7 +803,7 @@ void Window::navigate(Page dest,bool remember) {
     if(page.channel.isEmpty()) page.channel=source;
     if(page.channel!=source) displayChannel(page.channel);
     search->setText(page.query);
-    if((page.op=="tracks" || page.op=="search" || (page.op=="library" && accounts.contains(source))) &&
+    if((page.op=="tracks" || page.op=="search" || page.op=="discover" || (page.op=="library" && accounts.contains(source))) &&
        page.rows.isEmpty()) {query();return;}
 #endif
     render(true);
@@ -808,7 +834,10 @@ void Window::goBack() {
 #ifndef QINGYIN_LOCAL_ONLY
 Obj Window::pageArgs(const Page &dest,int offset) {
     Obj q;
-    if(dest.viaLx) {
+    if(dest.op=="discover" || (dest.op=="tracks" && dest.item["publicList"].toBool())) {
+        // A public playlist remains anonymous even if the user signs in mid-page.
+        q={{"provider",dest.provider},{"op",dest.op},{"device",dest.publicDevice}};
+    } else if(dest.viaLx) {
         // Keep catalog pagination stable without reusing a signed-in device.
         auto &device=lxCatalogDevices[dest.provider];
         if(device.isEmpty()) device=QUuid::createUuid().toString(QUuid::Id128);
@@ -898,8 +927,15 @@ void Window::render(bool reset) {
     heading->setText(heading->fontMetrics().elidedText(text,Qt::ElideRight,qMax(120,width()-430)));heading->setToolTip(text);
     const bool playlists=folders || (!v.rows.isEmpty() && v.rows.first()["kind"]=="playlist");
     count->setText(busy?"加载中…":v.rows.isEmpty()?QString():QString("%1%2").arg(v.rows.size()).arg(playlists?(v.provider=="bili"?" 个收藏夹":" 个歌单"):" 首"));
+#ifdef QINGYIN_EMBEDDED
+    if(television && !busy && !v.rows.isEmpty() && width()>=900 && source!="lx")
+        count->setText("← 播放控制   → 更多    "+count->text());
+#endif
     queueButton->setChecked(queueView && !nowPlaying->isChecked());
 #ifndef QINGYIN_LOCAL_ONLY
+    const bool publicImport=!queueView && source=="bd" && folders && !accounts.contains("bd");
+    importButton->setText(publicImport?"导入公开歌单":"导入歌单");
+    importButton->setAccessibleName(importButton->text());
     lxCatalog->setVisible(source=="lx" && !queueView && page.op!="local" && page.op!="imports" && lxCatalog->count()>0);
     refresh->setVisible(!queueView && page.op!="local" && page.op!="imports" && page.op!="imported" &&
                         (!folders||accounts.contains(source)));
@@ -924,19 +960,16 @@ void Window::render(bool reset) {
                 "输入歌曲或歌手名。可导入获授权的音源播放，账号服务请在官网使用。","管理音源","sources");
         else if(folders && expiredAccounts.contains(source))
             setEmpty("user","登录已失效","重新登录"+nameOf(source)+"后即可继续使用。","重新登录","login");
+        else if(folders && source=="bd" && !accounts.contains(source))
+            setEmpty("music","波点音乐","可直接搜索或导入公开歌单。\n登录波点账号需用波点音乐确认。","浏览公开歌单","discover");
         else if(folders && !accounts.contains(source))
-            setEmpty("music","听自己的歌单",source=="bd"?
-#ifdef Q_OS_ANDROID
-                        "可在本机波点音乐中确认登录，播放需中国大陆网络。":
-#else
-                        "用波点音乐扫码登录，播放需中国大陆网络。":
-#endif
-                        source=="bili"?(webLoginAvailable(source)?"登录后查看收藏夹。支持扫码、官网短信与第三方授权。":"扫码查看收藏夹，或按 BV 号搜索。"):
+            setEmpty("music","听自己的歌单",source=="bili"?(webLoginAvailable(source)?"登录后查看收藏夹。支持扫码、官网短信与第三方授权。":"扫码查看收藏夹，或按 BV 号搜索。"):
                         source=="mg"?"在独立窗口使用咪咕官网登录，也可以先搜索歌曲。":
                         (source=="kg" || source=="kugou")?"可用手机号验证码、手机 QQ 或酷狗 App 登录。两版登录状态分别保存。":
                         "登录"+nameOf(source)+"，或直接搜索歌曲。","登录","login");
         else if(failed) setEmpty("refresh","未能载入","请稍后重试。","重试","retry");
         else if(v.next>0) setEmpty("bars","正在载入…","");
+        else if(v.op=="discover") setEmpty("list","暂无公开歌单","稍后可刷新列表，或直接导入歌单链接。","重试","retry");
         else if(v.op=="search") setEmpty("search","没有找到歌曲","试试其他歌名或歌手。");
         else setEmpty("list",folders?"还没有歌单":"歌单是空的","可以在上方搜索歌曲。");
 #endif
@@ -961,6 +994,14 @@ void Window::render(bool reset) {
         list->doItemsLayout();
         list->verticalScrollBar()->setValue(oldPos);
         if(queueView && reset && track>=0 && track<list->count()) list->scrollToItem(list->item(track));
+#ifdef QINGYIN_EMBEDDED
+        if(television && reset && !queueView &&
+           ((page.op=="search" && submitSearch->hasFocus()) ||
+            ((page.op=="discover" || page.item.value("publicList").toBool()) && !focusWidget()))) {
+            list->setCurrentRow(0);
+            list->setFocus(Qt::TabFocusReason);
+        }
+#endif
     }
     refreshActive();
 #ifndef QINGYIN_LOCAL_ONLY

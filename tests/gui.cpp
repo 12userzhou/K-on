@@ -135,7 +135,7 @@ private slots:
             w.choose(id);
             QCOMPARE(w.platforms->currentData().toString(),id);
             QVERIFY(siteOf(id).startsWith("https://"));
-            QCOMPARE(w.emptyAction,supportsLogin(id)?"login":"sources");
+            QCOMPARE(w.emptyAction,id=="bd"?"discover":supportsLogin(id)?"login":"sources");
             QVERIFY(!w.listJob);
         }
         w.resize(650,400);

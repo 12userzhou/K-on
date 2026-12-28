@@ -280,6 +280,12 @@ class RemoteNavigation final:public QObject {
 public:
     explicit RemoteNavigation(Window *window):QObject(window),player(window) {
         qApp->installEventFilter(this);
+        connect(player->list,&QListWidget::currentRowChanged,this,[this]{
+            if(remote && player->list->hasFocus()) highlight();
+        });
+        connect(player->list->verticalScrollBar(),&QScrollBar::valueChanged,this,[this]{
+            if(remote && player->list->hasFocus()) highlight();
+        });
         connect(qApp,&QApplication::focusChanged,this,[this](QWidget *,QWidget *current){
             if(editing!=current) editing.clear();
             if(remote) highlight();
@@ -295,6 +301,7 @@ void Window::setupNavigation() {
 void Window::enableTelevision() {
     if(television) return;
     television=true;
+    setProperty("television",true);
     delegate->television=true;
     nowPlaying->setMinimumHeight(58);
     layout()->setContentsMargins(24,12,24,12);

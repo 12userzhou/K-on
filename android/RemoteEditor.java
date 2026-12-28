@@ -3,6 +3,9 @@ package org.qingyin.player;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Context;
+import android.content.res.ColorStateList;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.StateListDrawable;
 import android.text.InputFilter;
 import android.text.InputType;
 import android.view.KeyEvent;
@@ -139,6 +142,15 @@ public final class RemoteEditor {
         return line;
     }
 
+    private GradientDrawable keyBackground(int color, int edge) {
+        float density = activity.getResources().getDisplayMetrics().density;
+        GradientDrawable shape = new GradientDrawable();
+        shape.setColor(color);
+        shape.setCornerRadius(6 * density);
+        shape.setStroke(Math.max(1, Math.round(density)), edge);
+        return shape;
+    }
+
     private Button key(LinearLayout line, String label, View.OnClickListener action) {
         Button b = new Button(activity);
         b.setAllCaps(false);
@@ -146,8 +158,20 @@ public final class RemoteEditor {
         b.setMinWidth(0);
         b.setMinimumWidth(0);
         b.setPadding(0, 0, 0, 0);
+        int[][] states = {{android.R.attr.state_pressed}, {android.R.attr.state_focused}, {}};
+        StateListDrawable colors = new StateListDrawable();
+        colors.addState(states[0], keyBackground(0xff053c37, 0xff053c37));
+        colors.addState(states[1], keyBackground(0xff007a63, 0xff053c37));
+        colors.addState(states[2], keyBackground(0xfff5faf8, 0xffafc6bf));
+        b.setBackgroundTintList(null);
+        b.setBackground(colors);
+        b.setTextColor(new ColorStateList(states, new int[]{0xffffffff, 0xffffffff, 0xff142922}));
         b.setOnClickListener(action);
-        line.addView(b, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        float density = activity.getResources().getDisplayMetrics().density;
+        int gap = Math.max(1, Math.round(3 * density));
+        LinearLayout.LayoutParams cell = new LinearLayout.LayoutParams(0, Math.round(42 * density), 1);
+        cell.setMargins(gap, gap, gap, gap);
+        line.addView(b, cell);
         return b;
     }
 
@@ -172,7 +196,10 @@ public final class RemoteEditor {
             key(actions, "空格", v -> insert(" "));
             if (multi) key(actions, "换行", v -> insert("\n"));
         }
-        key(actions, "退格", v -> input.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DEL)));
+        key(actions, "退格", v -> {
+            input.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DEL));
+            input.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DEL));
+        });
         key(actions, "完成", v -> {
             if (current != null) current.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
         });

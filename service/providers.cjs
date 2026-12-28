@@ -43,6 +43,26 @@ async function bodian(q, send, makeApi, wait, appLogin) {
   }
   const p = parameters(q);
   switch (q.op) {
+    case 'discover': {
+      const {lists} = await request('recommendations');
+      if (!Array.isArray(lists)) throw new Failure('invalid-response');
+      const seen = new Set(), items = [];
+      for (const group of lists) {
+        if (!Array.isArray(group?.playLists)) continue;
+        for (const row of group.playLists) {
+          if (![0, '0', false].includes(row?.isPrivate)) continue;
+          const id = String(row.id), source = Number(row.sourceType), title = text(row.name);
+          if (!transfer.numeric(id) || seen.has(id) || !title || ![1,2,3,4,5,6].includes(source) ||
+              (typeof row.id==='number' && !Number.isSafeInteger(row.id))) continue;
+          seen.add(id);
+          const count = Number(row.musicCount);
+          items.push({provider:'bd',kind:'playlist',id,title,source,publicList:true,
+            count:Number.isSafeInteger(count) && count>0 ? count : 0});
+          if (items.length===200) return {items,next:-1};
+        }
+      }
+      return {items,next:-1};
+    }
     case 'playlist-add':
       await request('playlist_tracks_add',{id:q.destination.id,trackIds:q.songs.map(s=>s.id).join(',')});
       return {accepted:q.songs.length};
@@ -343,7 +363,7 @@ async function run(q,send,clients={}) {
   }
   if (!q || (!['lx-info','lx-audio'].includes(q.op) && !/^[a-f0-9]{32}$/.test(q.device)) ||
       (!['kg','kugou','bd','tx','wy','bili','mg','kw'].includes(q.provider) && !(q.provider==='lx' && q.op==='lx-info'))
-      || !['search','login','sms-send','web-auth','library','tracks','audio','lx-info','lx-audio',
+      || !['search','login','sms-send','web-auth','library','tracks','audio','lx-info','lx-audio','discover',
            'playlist-create','playlist-add'].includes(q.op)
       || (q.op==='audio' && !quality.includes(q.quality))
       || (['tracks','audio','lx-audio'].includes(q.op) && (!q.item?.id || q.item.provider!==q.provider))
@@ -375,6 +395,8 @@ async function run(q,send,clients={}) {
     } else if (q.loginMethod!=null && !(q.provider==='tx'
         ? ['qq','wx','mobile'] : ['kg','kugou'].includes(q.provider)?['qr','qq']:['qr']).includes(q.loginMethod)) throw new Failure('unsupported');
   }
+  if(q.op==='discover' && (q.provider!=='bd' || q.auth || q.session || q.offset))
+    throw new Failure('invalid');
   const publicList=q.op==='tracks' && q.item?.publicList===true;
   if(publicList) {
     if(q.auth || q.item.owned || q.item.lid || q.item.kind!=='playlist') throw new Failure('invalid');
@@ -391,7 +413,7 @@ async function run(q,send,clients={}) {
     if(typeof value!=='string' || !/^[\x20-\x7e]{1,32768}$/.test(value)) throw new Failure('invalid');
     q.auth={session:q.session};
   }
-  if (!publicList && !['login','sms-send','search'].includes(q.op) && !q.auth?.session) throw new Failure('auth-required');
+  if (!publicList && !['login','sms-send','search','discover'].includes(q.op) && !q.auth?.session) throw new Failure('auth-required');
   try {
     if (q.provider==='bd') return await bodian(q,send,clients.bd,clients.wait,clients.appLogin);
     if (q.provider==='kg' || q.provider==='kugou')

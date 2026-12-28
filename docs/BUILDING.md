@@ -55,7 +55,7 @@ cmake --build build-embedded --parallel 4
 ctest --test-dir build-embedded --output-on-failure --no-tests=error
 ```
 
-可选的 `QT_QPA_PLATFORM=offscreen QINGYIN_LIVE=1 build-embedded/embedded_tests` 会访问公开目录、测试网易云歌单向 QQ 音乐匹配、初始化登录并取消。不会发送短信或写入真实歌单。平台可能限流或要求额外验证。这项检查无法代替 Android 应用跳转、官网授权或鸿蒙真机测试。
+可选的 `QT_QPA_PLATFORM=offscreen QINGYIN_LIVE=1 build-embedded/embedded_tests` 会访问公开目录、读取波点推荐歌单、测试网易云歌单向 QQ 音乐匹配、初始化登录并取消。不会发送短信或写入真实歌单。平台可能限流或要求额外验证。这项检查无法代替 Android 应用跳转、官网授权或鸿蒙真机测试。
 
 ## Windows x64
 
@@ -95,6 +95,8 @@ abi=arm64-v8a
 kit=android_arm64_v8a
 build="build-android-$abi"
 bash ci/android-tls.sh "$abi"
+# 部分 Qt 6.10.3 的 ARMv7 安装包缺少执行权限
+test -x "$qt/$kit/bin/qt-cmake" || chmod u+x "$qt/$kit/bin/qt-cmake"
 "$qt/$kit/bin/qt-cmake" -S . -B "$build" -G Ninja \
   -DQT_HOST_PATH="$qt/gcc_64" -DANDROID_SDK_ROOT="$ANDROID_SDK_ROOT" \
   -DANDROID_NDK_ROOT="$ANDROID_NDK_ROOT" -DANDROID_ABI="$abi" \
@@ -105,6 +107,16 @@ python3 tests/mobile.py --abi "$abi" "$build/android-build/qingyin.apk"
 ```
 
 `$build/android-build/qingyin.apk` 是未签名发布包。各架构使用独立目录。调试版请另建目录并使用 `-DCMAKE_BUILD_TYPE=Debug`。不要把调试密钥、调试包或本机配置纳入发布。
+
+### Android 登录存储测试
+
+在不含个人数据的 Android 9 或更高版本模拟器中运行。需要 JDK 21、Android SDK 的 platform 36 与 build-tools 36.0.0，把 `adb`、`aapt`、`d8`、`zipalign` 和 `apksigner` 所在目录加入 PATH，并设置 `ANDROID_HOME`。
+
+```bash
+python3 tests/android_storage.py emulator-5554
+```
+
+脚本编译实际使用的 `LoginStorage.java`，用临时签名安装独立测试应用。只写入虚构数据，验证跨进程恢复、替换、平台隔离、异常记录和删除，最后卸载测试应用。整个过程不访问 K-on 的数据、正式签名或真实账号。
 
 ### Android 后台播放测试
 

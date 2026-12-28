@@ -24,6 +24,10 @@ endif()
 cmake_dependent_option(QINGYIN_MPRIS "Linux desktop media controls" ON "linux_desktop;NOT QINGYIN_LOCAL_ONLY;NOT QINGYIN_EMBEDDED" OFF)
 cmake_dependent_option(QINGYIN_KEYRING "Optional Secret Service persistence" ON "linux_desktop;NOT QINGYIN_LOCAL_ONLY;NOT QINGYIN_EMBEDDED" OFF)
 cmake_dependent_option(QINGYIN_WEB_LOGIN "On-demand official sign-in window" ON "linux_desktop;NOT QINGYIN_LOCAL_ONLY;NOT QINGYIN_EMBEDDED" OFF)
+if(ANDROID)
+    # Use the platform-specific Keystore backend for opt-in login persistence.
+    set(QINGYIN_KEYRING ON)
+endif()
 message(STATUS "K-on ${CMAKE_SYSTEM_NAME} local-only=${QINGYIN_LOCAL_ONLY} MPRIS=${QINGYIN_MPRIS} keyring=${QINGYIN_KEYRING} web-login=${QINGYIN_WEB_LOGIN}")
 
 set(qt_min_version 6.6)
@@ -53,10 +57,12 @@ target_link_libraries(qingyin PRIVATE player_core)
 if(ANDROID)
     qt_policy(SET QTP0002 NEW)
     target_sources(player_core PRIVATE src/androidplayback.cpp)
+    target_sources(player_ui PRIVATE src/androidkeystore.cpp)
     # NDK r27's strip moves a PT_LOAD segment in Qt's prebuilt libavformat
     # without adjusting its virtual address. Keep the original ELF layout.
     set(apk_template "${CMAKE_CURRENT_BINARY_DIR}/qingyin-apk-template")
     configure_file(android/AndroidManifest.xml "${apk_template}/AndroidManifest.xml" COPYONLY)
+    configure_file(android/LoginStorage.java "${apk_template}/src/org/qingyin/player/LoginStorage.java" COPYONLY)
     configure_file(android/PlatformLogin.java "${apk_template}/src/org/qingyin/player/PlatformLogin.java" COPYONLY)
     configure_file(android/RemoteEditor.java "${apk_template}/src/org/qingyin/player/RemoteEditor.java" COPYONLY)
     configure_file(android/PlaybackService.java "${apk_template}/src/org/qingyin/player/PlaybackService.java" COPYONLY)

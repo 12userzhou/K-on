@@ -96,6 +96,90 @@ private slots:
         QVERIFY(!w.search->hasFocus() && !w.submitSearch->hasFocus());
         QVERIFY(w.loginButton->isVisible());
     }
+    void publicBodianImport() {
+        Window w;
+        w.resize(360,640);
+        w.show();
+        w.choose("bd");
+        QCOMPARE(w.cta->text(),"浏览公开歌单");
+        QCOMPARE(w.importButton->text(),"导入公开歌单");
+        QCOMPARE(w.loginButton->text(),"登录");
+        QVERIFY(w.search->isEnabled());
+        QTRY_VERIFY(w.cta->width()>=w.cta->sizeHint().width());
+        QTRY_VERIFY(w.emptyInfo->height()>=w.emptyInfo->heightForWidth(w.emptyInfo->width()));
+        snapshot(&w,"bd-public");
+        w.importButton->click();
+        QPointer<QDialog> dialog=w.findChild<QDialog *>("importDialog");
+        QTRY_VERIFY(dialog && dialog->isVisible());
+        QCOMPARE(dialog->findChild<QComboBox *>("importPlatform")->currentData().toString(),"tx");
+        QCOMPARE(dialog->findChild<QComboBox *>("importMode")->currentData().toString(),"link");
+        QVERIFY(w.accounts.isEmpty());
+        QVERIFY(!w.loginJob && !w.listJob);
+        dialog->reject();
+    }
+    void publicBodianCatalog() {
+        Window w;
+        w.resize(360,640);
+        w.show();
+        w.choose("bd");
+        const Obj item{{"id","42"},{"provider","bd"},{"kind","playlist"},{"source",4},{"publicList",true},{"title","公开歌单"}};
+        Page p;
+        p.op="tracks";p.provider="bd";p.item=item;
+        p.rows={Obj{{"id","3"},{"title","测试"},{"provider","bd"}}};
+        w.navigate(p);
+        const auto anon=w.pageArgs(w.page,0);
+        QVERIFY(!anon.contains("auth"));
+        QCOMPARE(anon["device"].toString().size(),32);
+        w.accounts["bd"]=Obj{{"session",Obj{{"uid","4"}}}};
+        const auto next=w.pageArgs(w.page,50);
+        QVERIFY(!next.contains("auth"));
+        QCOMPARE(next["device"],anon["device"]);
+        QVERIFY(next["device"]!=w.deviceId("bd"));
+        QVERIFY(next["item"].toObject()["publicList"].toBool());
+        QCOMPARE(next["offset"].toInt(),50);
+        w.accounts.clear();
+        w.goBack();
+        if(!qEnvironmentVariableIsSet("QINGYIN_LIVE")) return;
+        w.cta->click();
+        QCOMPARE(w.page.op,"discover");
+        QTRY_VERIFY_WITH_TIMEOUT(!w.listJob,40000);
+        QVERIFY(!w.page.rows.isEmpty());
+        QVERIFY(w.page.rows.first()["publicList"].toBool());
+        QVERIFY(w.pageArgs(w.page,0).value("auth").isUndefined());
+        snapshot(&w,"bd-playlists");
+        w.activate(0);
+        QTRY_VERIFY_WITH_TIMEOUT(!w.listJob,40000);
+        QCOMPARE(w.page.op,"tracks");
+        QVERIFY(!w.page.rows.isEmpty());
+        QVERIFY(!w.loginJob && w.accounts.isEmpty());
+        w.importButton->click();
+        auto *dialog=w.findChild<QDialog *>("importDialog");
+        QVERIFY(dialog);
+        QCOMPARE(dialog->findChild<QComboBox *>("importMode")->currentData().toString(),"current");
+        QCOMPARE(dialog->findChild<QComboBox *>("importPlatform")->currentData().toString(),"tx");
+        dialog->reject();
+    }
+    void remoteSearchResults() {
+        Window w;
+        w.enableTelevision();
+        w.resize(960,540);
+        w.show();
+        QTRY_VERIFY(w.platforms->hasFocus());
+        Page results;
+        results.provider="kg";
+        results.op="search";
+        results.title="搜索结果";
+        results.rows={Obj{{"title","测试结果"},{"provider","kg"},{"id","1"}}};
+        w.submitSearch->setFocus();
+        w.navigate(results);
+        QTRY_VERIFY(w.list->hasFocus());
+        QCOMPARE(w.list->currentRow(),0);
+        auto *outline=w.list->viewport()->findChild<QWidget *>("remoteOutline");
+        QTRY_VERIFY(outline && outline->isVisible() && !outline->geometry().isEmpty());
+        w.menuButton->setFocus();
+        w.render(true);
+        QVERIFY(w.menuButton->hasFocus());
+    }
     void remoteCatalog() {
         Window w;
         w.enableTelevision();
@@ -145,6 +229,10 @@ private slots:
         QTest::keyClick(w.nowPlaying,Qt::Key_Select);
         QVERIFY(w.nowPlaying->isChecked());
         w.lyricsPage->setLyrics("[00:00]第一行\n[00:10]第二行\n[00:20]第三行",0);
+        bool remoteHint=false;
+        for(auto label:w.lyricsPage->findChildren<QLabel *>())
+            if(label->text().contains("确定定位")) remoteHint=true;
+        QVERIFY(remoteHint);
         auto *lines=w.lyricsPage->findChild<QListWidget *>("lyricLines");
         QSignalSpy seek(w.lyricsPage,&LyricsPage::seekRequested);
         QTest::keyClick(w.nowPlaying,Qt::Key_Up);

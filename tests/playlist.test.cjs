@@ -52,6 +52,36 @@ test('short links restrict host, protocol, hop count, platform and share paramet
   for(const to of ['https://y.qq.com/n/ryqq/playlist/4','https://127.0.0.1/','file:///tmp/test','/loop'])
     await assert.rejects(parseLink('https://163cn.tv/test',async()=>to),{code:'playlist-input'});
 });
+test('public Bodian discovery, pagination and QQ matching never require a Bodian login',async()=>{
+  const row={id:123,name:'公开歌单',musicCount:3,sourceType:4,isPrivate:0,creatorName:'unused',pic:'unused'};
+  const list={provider:'bd',kind:'playlist',id:'123',title:'公开歌单',source:4,count:3,publicList:true};
+  const bd=({sessions})=>({request:async(op,params)=>{
+    assert.equal(sessions.get(),null);
+    if(op==='recommendations') return {ok:true,data:{lists:[
+      {playLists:[row,{...row,id:124,isPrivate:1},{...row,id:125,isPrivate:undefined}]},
+      {playLists:[row,{...row,id:'invalid'},{...row,id:126,sourceType:12}]}
+    ]}};
+    assert.equal(op,'playlist_tracks');
+    assert.deepEqual(params,{id:'123',source:4,offset:0,limit:50});
+    return {ok:true,data:{list:[{id:45,songName:'样例',artist:'歌手'}],bodianPagination:{nextOffset:50,hasMore:true}}};
+  }});
+  const q={op:'discover',provider:'bd',device,offset:0};
+  assert.deepEqual(await request(q,{bd}),{items:[list],next:-1});
+  const result=await request(tracks(list),{bd});
+  assert.equal(result.next,50);
+  const {title,artist,album,seconds}=result.items[0];
+  await assert.rejects(match({op:'playlist-match',provider:'tx',device,song:result.items[0]}),{code:'invalid'});
+  await match({op:'playlist-match',provider:'tx',device,song:{title,artist,album,seconds}},async lookup=>{
+    assert.deepEqual(lookup,{op:'search',provider:'tx',device,query:'样例 歌手'});
+    return {items:[]};
+  });
+  for(const invalid of [{auth:{session:{}}},{session:{}},{provider:'tx'},{offset:50}])
+    await assert.rejects(request({...q,...invalid},{bd}),{code:'invalid'});
+  await assert.rejects(request({...tracks(list),auth:{session:{}}},{bd}),{code:'invalid'});
+  await assert.rejects(request({op:'audio',provider:'bd',device,item:result.items[0],quality:'high'},{bd}),
+    {code:'auth-required'});
+});
+
 test('text, exported CSV, TSV and M3U keep only metadata',()=>{
   assert.deepEqual(parseText('\ufeffTitle,Artist Name(s),Album Name,Duration (ms),URI\r\n"Song, ""A""",Band,A,101999,ignored','title').items,
     [{title:'Song, "A"',artist:'Band',album:'A',seconds:102}]);

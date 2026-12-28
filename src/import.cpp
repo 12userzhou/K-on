@@ -720,7 +720,8 @@ public:
         entry->addWidget(chooseFile,0,Qt::AlignLeft);
         entry->addWidget(caption("目标曲库","title"));
         for(const auto &id:providerIds()) if(id!="lx") platform->addItem(nameOf(id),id);
-        const QString preferred=current.isEmpty() && w->source!="lx"?w->source:
+        const QString preferred=current.isEmpty() && w->source!="lx" &&
+            !(w->source=="bd" && !w->accounts.contains("bd")) ? w->source :
             current["provider"]=="tx"?QString("wy"):QString("tx");
         platform->setCurrentIndex(qMax(0,platform->findData(preferred)));
         entry->addWidget(platform);

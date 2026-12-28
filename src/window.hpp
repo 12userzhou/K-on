@@ -17,6 +17,7 @@
 
 struct Page {
     QString provider, op, title, query, channel;
+    QString publicDevice;
     Obj item;
     QList<Obj> rows;
     int next=-1;
@@ -169,6 +170,7 @@ private:
     void goBack();
     void query(int offset=0);
     void runSearch();
+    void browseBodian();
     void checkPageEnd();
     void sourceDialog();
     void refreshSources();

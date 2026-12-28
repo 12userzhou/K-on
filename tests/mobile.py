@@ -86,6 +86,9 @@ def check_android(path, signer, abi):
     manifest = subprocess.check_output([android_tool("aapt"), "dump", "xmltree", path, "AndroidManifest.xml"],
                                        encoding="utf-8")
     components = re.split(r"^\s*E: ", manifest, flags=re.M)
+    require(any(c.startswith("application ") and
+                re.search(r"android:allowBackup\([^)]*\)=\(type 0x12\)0x0\b", c) for c in components),
+            "Android application data must not be backed up")
     require(any('"android.app.background_running"' in c and
                 re.search(r"android:value\([^)]*\)=\(type 0x12\)0xffffffff\b", c) for c in components),
             "Qt must handle media commands in the background")
@@ -130,7 +133,7 @@ def check(path, signer=None, abi="arm64-v8a"):
         require(len(set(names)) == len(names), "Duplicate archive entries")
         if path.suffix == ".apk":
             dex = [archive.read(n) for n in names if re.fullmatch(r"classes\d*\.dex", n)]
-            for name in ("PlatformLogin", "PlaybackService", "RemoteEditor"):
+            for name in ("PlatformLogin", "PlaybackService", "RemoteEditor", "LoginStorage"):
                 descriptor = f"Lorg/qingyin/player/{name};".encode()
                 require(any(descriptor in data for data in dex), f"Missing Android {name} implementation")
         # An APK v2+ or a signed HAP has an extra signing block before the ZIP directory.
