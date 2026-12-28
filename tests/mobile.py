@@ -10,6 +10,10 @@ import subprocess
 from zipfile import ZipFile
 
 
+# ELF class, e_machine, minimum PT_LOAD alignment.
+ABIS = {"arm64-v8a": (2, 183, 16384), "x86_64": (2, 62, 16384), "x86": (1, 3, 4096)}
+
+
 def require(condition, message):
     if not condition:
         raise SystemExit(message)
@@ -26,24 +30,28 @@ def android_tool(name):
     return tool
 
 
-def check_android_elf(binary, name):
-    # ELF64 PT_LOAD file and memory offsets must match within a page, even
+def check_android_elf(binary, name, min_align):
+    # ELF PT_LOAD file and memory offsets must match within a page, even
     # after the Android Gradle plugin has stripped the bundled libraries.
     require(len(binary) >= 64, f"Truncated ELF header in {name}")
-    offset = struct.unpack_from("<Q", binary, 32)[0]
-    size, count = struct.unpack_from("<HH", binary, 54)
-    require(size == 56 and offset + size * count <= len(binary), f"Invalid program headers in {name}")
+    is_64 = binary[4] == 2
+    offset = struct.unpack_from("<Q" if is_64 else "<I", binary, 32 if is_64 else 28)[0]
+    size, count = struct.unpack_from("<HH", binary, 54 if is_64 else 42)
+    layout = struct.Struct("<II6Q" if is_64 else "<8I")
+    require(size == layout.size and offset + size * count <= len(binary), f"Invalid program headers in {name}")
     loads = 0
     for index in range(count):
-        kind, _, start, address, _, _, _, align = struct.unpack_from("<II6Q", binary, offset + size * index)
-        if kind == 1:
+        fields = layout.unpack_from(binary, offset + size * index)
+        if fields[0] == 1:
+            start, address = fields[2:4] if is_64 else fields[1:3]
+            align = fields[-1]
             loads += 1
-            require(align >= 16384 and align & (align - 1) == 0 and (start - address) % align == 0,
-                    f"Invalid 16 KiB PT_LOAD alignment in {name} segment {index}")
+            require(align >= min_align and align & (align - 1) == 0 and (start - address) % align == 0,
+                    f"Invalid {min_align // 1024} KiB PT_LOAD alignment in {name} segment {index}")
     require(loads, f"No loadable segments in {name}")
 
 
-def check_android(path, signer):
+def check_android(path, signer, abi):
     subprocess.run([android_tool("zipalign"), "-c", "-P", "16", "4", path], check=True)
     if signer is not None:
         require(re.fullmatch(r"[0-9a-fA-F]{64}", signer), "Expected a SHA-256 certificate fingerprint")
@@ -52,6 +60,7 @@ def check_android(path, signer):
         digests = re.findall(r"^Signer #\d+ certificate SHA-256 digest: (\w+)$", report, re.M)
         require(digests == [signer.lower()], "Unexpected Android signing certificate")
     result = subprocess.check_output([android_tool("aapt"), "dump", "badging", path], encoding="utf-8")
+    require(f"native-code: '{abi}'" in result.splitlines(), f"Expected a single {abi} APK")
     require("package: name='org.qingyin.player'" in result and "application-label:'轻音'" in result,
             "Unexpected Android identity")
     require("sdkVersion:'28'" in result and "targetSdkVersion:'36'" in result and
@@ -61,8 +70,8 @@ def check_android(path, signer):
     # AndroidX adds a signature-only receiver permission private to this app.
     require(permissions <= {"org.qingyin.player.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"},
             f"Unexpected Android permissions: {permissions}")
-    return {"libqingyin_arm64-v8a.so", "libQt6Widgets_arm64-v8a.so", "libQt6Multimedia_arm64-v8a.so",
-            "libplugins_platforms_qtforandroid_arm64-v8a.so", "libplugins_multimedia_ffmpegmediaplugin_arm64-v8a.so"}
+    return {f"lib{lib}_{abi}.so" for lib in ("qingyin", "Qt6Widgets", "Qt6Multimedia",
+                                            "plugins_platforms_qtforandroid", "plugins_multimedia_ffmpegmediaplugin")}
 
 
 def check_harmony(archive):
@@ -77,12 +86,14 @@ def check_harmony(archive):
             "libentry.so", "libohosmediaplugin.so"}
 
 
-def check(path, signer=None):
+def check(path, signer=None, abi="arm64-v8a"):
     require(path.suffix in {".apk", ".hap"}, "Pass an APK or HAP")
     require(signer is None or path.suffix == ".apk", "Certificate verification is only supported for APKs")
+    require(abi == "arm64-v8a" or path.suffix == ".apk", "Only ARM64 HAPs are supported")
+    elf_class, machine, min_align = ABIS[abi]
     with ZipFile(path) as archive:
         require(archive.testzip() is None, "Damaged archive")
-        expected = check_android(path, signer) if path.suffix == ".apk" else check_harmony(archive)
+        expected = check_android(path, signer, abi) if path.suffix == ".apk" else check_harmony(archive)
         names = archive.namelist()
         require(len(set(names)) == len(names), "Duplicate archive entries")
         # An APK v2+ or a signed HAP has an extra signing block before the ZIP directory.
@@ -106,17 +117,18 @@ def check(path, signer=None):
                 binary = archive.read(name)
                 require(all(root not in binary for root in roots), f"Host path in {name}")
                 header = binary[:20]
-                require("/arm64-v8a/" in name and header[:6] == b"\x7fELF\x02\x01" and
-                        int.from_bytes(header[18:20], "little") == 183, f"Wrong CPU architecture in {name}")
+                require(f"/{abi}/" in name and header[:6] == b"\x7fELF" + bytes([elf_class, 1]) and
+                        int.from_bytes(header[18:20], "little") == machine, f"Wrong CPU architecture in {name}")
                 if path.suffix == ".apk":
-                    check_android_elf(binary, name)
+                    check_android_elf(binary, name, min_align)
     status = "verified signed" if signer is not None else "unsigned"
-    print(f"{path.name}: {status} release, ARM64 player, Qt multimedia, host paths and permissions passed")
+    print(f"{path.name}: {status} release, {abi} player, Qt multimedia, host paths and permissions passed")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("package", type=Path)
+    parser.add_argument("--abi", choices=ABIS, default="arm64-v8a", help="expected Android CPU architecture")
     parser.add_argument("--signer-sha256", help="require a signed APK with this certificate digest (hex)")
     args = parser.parse_args()
-    check(args.package, args.signer_sha256)
+    check(args.package, args.signer_sha256, args.abi)

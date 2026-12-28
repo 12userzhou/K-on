@@ -56,39 +56,48 @@ cmake --install build-win --config Release --prefix "$PWD/stage"
 
 Windows 工作流还会解压最终的 ZIP，在独立步骤中使用包内的 Qt、Node.js 和服务脚本检查本地播放、音源和 Spotify 回环授权。测试程序、Qt Test 和离屏插件只加到临时验证目录。授权测试拦截浏览器打开动作，由本机回送拒绝结果，全程不使用真实账号。
 
-## Android ARM64
+## Android ARM64、x86_64 和 x86
 
-示例使用 Linux 主机、JDK 21、Android SDK 平台 36、Build Tools 36.0.0、NDK 27.2.12479018、Qt 6.10.3 的 Linux 和 Android arm64-v8a 套件。配置好 `JAVA_HOME`、`ANDROID_HOME` 和 `PATH`。Qt Android 需包含 Svg、Multimedia、ShaderTools，主机 Qt 需包含 ShaderTools。
+示例使用 Linux 主机、JDK 21、Android SDK 平台 36、Build Tools 36.0.0、NDK 27.2.12479018、Qt 6.10.3 的 Linux 和 Android 套件。配置好 `JAVA_HOME`、`ANDROID_HOME` 和 `PATH`。Qt Android 需包含 Svg、Multimedia、ShaderTools，主机 Qt 需包含 ShaderTools。按目标设备选择一行，把下方的 `abi` 和 `kit` 改成对应值。
+
+| 设备 | abi | kit |
+| --- | --- | --- |
+| ARM64 手机或平板 | `arm64-v8a` | `android_arm64_v8a` |
+| 64 位 x86 安卓系统 | `x86_64` | `android_x86_64` |
+| 32 位 x86 安卓系统 | `x86` | `android_x86` |
 
 ```bash
 export ANDROID_SDK_ROOT="$ANDROID_HOME"
 export ANDROID_NDK_ROOT="$ANDROID_HOME/ndk/27.2.12479018"
 qt="$HOME/Qt/6.10.3"
-"$qt/android_arm64_v8a/bin/qt-cmake" -S . -B build-android -G Ninja \
+abi=arm64-v8a
+kit=android_arm64_v8a
+build="build-android-$abi"
+"$qt/$kit/bin/qt-cmake" -S . -B "$build" -G Ninja \
   -DQT_HOST_PATH="$qt/gcc_64" -DANDROID_SDK_ROOT="$ANDROID_SDK_ROOT" \
-  -DANDROID_NDK_ROOT="$ANDROID_NDK_ROOT" -DANDROID_ABI=arm64-v8a \
+  -DANDROID_NDK_ROOT="$ANDROID_NDK_ROOT" -DANDROID_ABI="$abi" \
   -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
-cmake --build build-android --target apk --parallel 4
-python3 tests/mobile.py build-android/android-build/qingyin.apk
+cmake --build "$build" --target apk --parallel 4
+python3 tests/mobile.py --abi "$abi" "$build/android-build/qingyin.apk"
 ```
 
-`build-android/android-build/qingyin.apk` 是未签名发布包。调试模拟器可使用匹配的 Android x86_64 Qt 套件、`-DANDROID_ABI=x86_64` 和 `-DCMAKE_BUILD_TYPE=Debug`，另建目录。不要把调试密钥、调试包或本机配置纳入发布。
+`$build/android-build/qingyin.apk` 是未签名发布包。各架构使用独立目录。调试版请另建目录并使用 `-DCMAKE_BUILD_TYPE=Debug`。不要把调试密钥、调试包或本机配置纳入发布。
 
 ### Android 发布签名和校验
 
 安装请到 [Releases](https://github.com/12userzhou/qingyin/releases/latest) 下载签名版 APK。轻音的 Android 包名为 `org.qingyin.player`，正式版签名证书的 SHA-256 指纹为 `091b2e437a9719ae18b71a443e6d88c4d90e3d3a29d9a4c94e1d642e887b5623`。可用以下命令核对下载的 APK，替换文件名即可。
 
 ```bash
-python3 tests/mobile.py --signer-sha256 091b2e437a9719ae18b71a443e6d88c4d90e3d3a29d9a4c94e1d642e887b5623 qingyin-1.0.0-android-arm64.apk
+python3 tests/mobile.py --abi arm64-v8a --signer-sha256 091b2e437a9719ae18b71a443e6d88c4d90e3d3a29d9a4c94e1d642e887b5623 qingyin-1.0.0-android-arm64.apk
 ```
 
-发布者应先核对构建提交和制品摘要，再运行未签名包检查。测试会检查 ZIP 对齐和所有 ARM64 库的 ELF 加载段。打包时保留 Qt 自带的 `libavformat.so`，以避免 NDK 27 的二次剥离破坏段对齐。使用受控环境中的发布密钥签名，密码由工具交互读取。
+验证其他架构时同步调整 `--abi` 和文件名。发布者应先核对构建提交和制品摘要，再运行未签名包检查。测试会检查 ZIP 对齐和所有原生库的 ELF 加载段。打包时保留 Qt 自带的 `libavformat.so`，以避免 NDK 27 的二次剥离破坏段对齐。使用受控环境中的发布密钥签名，密码由工具交互读取。
 
 ```bash
 tools="$ANDROID_HOME/build-tools/36.0.0"
 "$tools/apksigner" sign --ks "$KEYSTORE" --ks-key-alias "$KEY_ALIAS" \
   --v4-signing-enabled false --out "$SIGNED_APK" "$UNSIGNED_APK"
-python3 tests/mobile.py --signer-sha256 "$CERT_SHA256" "$SIGNED_APK"
+python3 tests/mobile.py --abi "$abi" --signer-sha256 "$CERT_SHA256" "$SIGNED_APK"
 ```
 
 `CERT_SHA256` 应来自预先确认的发布证书。签名后勿重新压缩或对齐 APK。只上传验签通过的成品，按最终文件生成 `SHA256SUMS`。私钥和密码保留在发布者本机并加密备份，后续版本沿用该密钥并递增 Android 版本号。若设备上装过其他签名的同包名版本，请先备份所需数据，再卸载旧版并安装正式版。
@@ -115,6 +124,6 @@ Actions 只缓存鸿蒙的目标 Qt、编译依赖和许可归档。Qt 或 SDK �
 
 ## 制品核验与设备测试
 
-`tests/mobile.py` 对实际 ARM64 发布包检查 ZIP 完整性、应用标识、入口、ELF 架构、多媒体插件和合并后的权限清单。AndroidX 自用的签名保护权限允许存在。移动本地版不要求网络、麦克风、相机或共享存储读写权限。按工作流调用 `ci/notices.py` 可打包目标 Qt 对应的声明和清单。签名、商店发布和真机测试独立完成，签名材料始终留在发布方控制的环境中。
+`tests/mobile.py` 对实际发布包检查 ZIP 完整性、应用标识、入口、ELF 架构、多媒体插件和合并后的权限清单。AndroidX 自用的签名保护权限允许存在。移动本地版不要求网络、麦克风、相机或共享存储读写权限。按工作流调用 `ci/notices.py` 可打包目标 Qt 对应的声明和清单。签名、商店发布和真机测试独立完成，签名材料始终留在发布方控制的环境中。
 
 手工检查时仅需自制静音 WAV 和几行自写时间标签。用系统文件选择器选择音频，检查进度，点底部曲名打开歌词，选择 LRC，暂停并点另一行核对定位，再旋转屏幕、打开队列和逐级返回。验证暂停状态、选中曲目和位置保持一致。使用真实账号时只在本人设备和官方页面完成授权，不要将验证材料或完整地址放入日志、截图、工单或仓库。
