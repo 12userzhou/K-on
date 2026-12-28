@@ -122,7 +122,16 @@ void Window::toggle() {
     }
     if(!media || media->source().isEmpty() || media->mediaStatus()==QMediaPlayer::InvalidMedia) {loadCurrent();return;}
     if(media->isPlaying()) media->pause();
-    else media->play();
+    else resumeMedia();
+}
+void Window::resumeMedia() {
+#ifdef Q_OS_ANDROID
+    if(!requestAudioFocus()) {
+        failPlayback("当前无法获得音频焦点，请回到轻音后重试。");
+        return;
+    }
+#endif
+    media->play();
 }
 void Window::seek(qint64 value) {
     if(!canSeek()) return;
@@ -302,7 +311,7 @@ void Window::startMedia(QUrl url,bool paused) {
     }
     media->setSource(url);
     if(paused) media->pause();
-    else media->play();
+    else resumeMedia();
     updatePlayer();
 }
 void Window::failPlayback(const QString &why) {
@@ -315,6 +324,9 @@ void Window::refreshActive() {
     list->viewport()->update();
 }
 void Window::updateClock() {
+#ifdef Q_OS_ANDROID
+    if(!updatesEnabled()) return;
+#endif
     if(nowPlaying->isChecked() && lyricsPage) lyricsPage->sync(position());
     if(dragging) return;
     const qint64 d=duration(), t=position();

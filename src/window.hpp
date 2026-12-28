@@ -140,6 +140,12 @@ private:
     QString deviceId(const QString &provider);
     Obj args(QString provider,QString op);
     void setup();
+#ifdef Q_OS_ANDROID
+    void setupAndroidPlayback();
+    bool requestAudioFocus();
+    bool backgroundPlayback();
+#endif
+    void resumeMedia();
     void showNotice(QString msg,int ms=6500);
     void updateAccount();
     void saveAuth(QString provider, const Obj &auth);

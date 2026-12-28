@@ -68,8 +68,23 @@ def check_android(path, signer, abi):
             "application-debuggable" not in result, "Expected a launchable Android release for APIs 28 to 36")
     permissions = set(re.findall(r"^uses-permission[^:]*: name='([^']+)'", result, re.M))
     # AndroidX adds a signature-only receiver permission private to this app.
-    require(permissions - {"org.qingyin.player.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"} == {"android.permission.INTERNET"},
+    expected = {"android.permission.INTERNET", "android.permission.FOREGROUND_SERVICE",
+                "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"}
+    require(permissions - {"org.qingyin.player.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"} == expected,
             f"Unexpected Android permissions: {permissions}")
+    manifest = subprocess.check_output([android_tool("aapt"), "dump", "xmltree", path, "AndroidManifest.xml"],
+                                       encoding="utf-8")
+    components = re.split(r"^\s*E: ", manifest, flags=re.M)
+    require(any('"android.app.background_running"' in c and
+                re.search(r"android:value\([^)]*\)=\(type 0x12\)0xffffffff\b", c) for c in components),
+            "Qt must handle media commands in the background")
+    for name, kind in (("PlaybackService", "service"), ("PlatformLogin", "activity")):
+        matches = [c for c in components if c.startswith(kind + " ") and f'"org.qingyin.player.{name}"' in c]
+        require(len(matches) == 1 and re.search(r"android:exported\([^)]*\)=\(type 0x12\)0x0\b", matches[0]),
+                f"Expected a non-exported Android {name}")
+        if name == "PlaybackService":
+            require(re.search(r"android:foregroundServiceType\([^)]*\)=\(type 0x1[01]\)0x2\b", matches[0]),
+                    "Android playback service must use only the mediaPlayback type")
     require("versionCode='2' versionName='1.1.0'" in result, "Unexpected Android version")
     return {"libssl_3.so", "libcrypto_3.so"} | {
         f"lib{lib}_{abi}.so" for lib in ("qingyin", "Qt6Widgets", "Qt6Multimedia", "Qt6Network",

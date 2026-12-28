@@ -52,11 +52,13 @@ qt_add_executable(qingyin WIN32 src/main.cpp assets/assets.qrc)
 target_link_libraries(qingyin PRIVATE player_core)
 if(ANDROID)
     qt_policy(SET QTP0002 NEW)
+    target_sources(player_core PRIVATE src/androidplayback.cpp)
     # NDK r27's strip moves a PT_LOAD segment in Qt's prebuilt libavformat
     # without adjusting its virtual address. Keep the original ELF layout.
     set(apk_template "${CMAKE_CURRENT_BINARY_DIR}/qingyin-apk-template")
     configure_file(android/AndroidManifest.xml "${apk_template}/AndroidManifest.xml" COPYONLY)
     configure_file(android/PlatformLogin.java "${apk_template}/src/org/qingyin/player/PlatformLogin.java" COPYONLY)
+    configure_file(android/PlaybackService.java "${apk_template}/src/org/qingyin/player/PlaybackService.java" COPYONLY)
     configure_file(android/res/drawable/qingyin.xml "${apk_template}/res/drawable/qingyin.xml" COPYONLY)
     set(qt_gradle "${QT6_INSTALL_PREFIX}/${QT6_INSTALL_DATA}/src/android/templates/build.gradle")
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${qt_gradle}")

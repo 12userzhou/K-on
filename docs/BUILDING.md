@@ -105,6 +105,20 @@ python3 tests/mobile.py --abi "$abi" "$build/android-build/qingyin.apk"
 
 `$build/android-build/qingyin.apk` 是未签名发布包。各架构使用独立目录。调试版请另建目录并使用 `-DCMAKE_BUILD_TYPE=Debug`。不要把调试密钥、调试包或本机配置纳入发布。
 
+### Android 后台播放测试
+
+在无个人账号的专用 Android 模拟器中安装签名包。将 `emulator-5554` 替换成该模拟器的序列号。确保 SDK 的 `adb` 在 PATH 中。
+
+```bash
+python3 tests/android_playback.py emulator-5554 --prepare
+```
+
+打开轻音的“更多 → 选择本地音频…”，在下载目录选择生成的 `Qingyin-test.wav`，确认开始播放后运行下条命令。脚本会回到桌面，检查前台播放服务，通过系统媒体按键暂停、恢复和停止，核对播放在同一进程中前进、停止后服务退出。该测试不需要登录。
+
+```bash
+python3 tests/android_playback.py emulator-5554
+```
+
 ### Android 发布签名和校验
 
 安装请到 [Releases](https://github.com/12userzhou/qingyin/releases/latest) 下载签名版 APK。轻音的 Android 包名为 `org.qingyin.player`，正式版签名证书的 SHA-256 指纹为 `091b2e437a9719ae18b71a443e6d88c4d90e3d3a29d9a4c94e1d642e887b5623`。可用以下命令核对下载的 APK，替换文件名即可。
@@ -146,6 +160,6 @@ Actions 只缓存鸿蒙的目标 Qt、编译依赖和许可归档。Qt 或 SDK �
 
 ## 制品核验与设备测试
 
-`tests/mobile.py` 对实际发布包检查 ZIP 完整性、应用标识、入口、ELF 架构、多媒体插件和合并后的权限清单。AndroidX 自用的签名保护权限允许存在。移动版要求网络权限。文件通过系统选择器授权，不申请广泛的存储、麦克风或相机权限。按工作流先运行 `ci/notices.py` 生成对应 Qt 的声明，再用 `ci/mobile-notices.py` 追加 OpenSSL、QuickJS-NG、证书来源和实际打包的服务依赖许可。签名、商店发布和真机测试独立完成，签名材料始终留在发布方控制的环境中。
+`tests/mobile.py` 对实际发布包检查 ZIP 完整性、应用标识、入口、ELF 架构、多媒体插件和合并后的权限清单。AndroidX 自用的签名保护权限允许存在。移动版要求网络权限。安卓后台播放还使用 `FOREGROUND_SERVICE` 和 `FOREGROUND_SERVICE_MEDIA_PLAYBACK`，包检查会验证媒体播放服务与官网登录窗口均未导出。文件通过系统选择器授权，不申请广泛的存储、麦克风或相机权限。按工作流先运行 `ci/notices.py` 生成对应 Qt 的声明，再用 `ci/mobile-notices.py` 追加 OpenSSL、QuickJS-NG、证书来源和实际打包的服务依赖许可。签名、商店发布和真机测试独立完成，签名材料始终留在发布方控制的环境中。
 
 手工检查本地播放时，用系统文件选择器选择自制静音 WAV，检查进度，从“更多 → 选择本地歌词…”选择自写 LRC，点底部曲名打开歌词，暂停并点另一行核对定位，再旋转屏幕、打开队列和逐级返回。验证暂停状态、选中曲目和位置保持一致。使用真实账号时只在本人设备和官方页面完成授权，不要将验证材料或完整地址放入日志、截图、工单或仓库。

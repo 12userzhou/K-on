@@ -59,6 +59,9 @@ Window::Window(QWidget *parent) : QWidget(parent)
     setWindowIcon(QIcon(":/qingyin.svg"));
     setAcceptDrops(true);
     setStyleSheet(::styleSheet(colors()));
+#ifdef Q_OS_ANDROID
+    setupAndroidPlayback();
+#endif
 #ifdef QINGYIN_LOCAL_ONLY
     setMinimumSize(300,300);
     resize(settings.value("size",QSize(390,670)).toSize().expandedTo(minimumSize()));
@@ -772,6 +775,13 @@ void Window::keyPressEvent(QKeyEvent *event) {
         if(!event->isAutoRepeat()) goBack();
         return;
     }
+#ifdef Q_OS_ANDROID
+    if(event->key()==Qt::Key_Back && !event->isAutoRepeat() &&
+       (status()!="Stopped" || playJob) && backgroundPlayback()) {
+        event->accept();
+        return;
+    }
+#endif
     QWidget::keyPressEvent(event);
 }
 void Window::goBack() {
