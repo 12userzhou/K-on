@@ -1,9 +1,13 @@
 #pragma once
 #include <QJsonObject>
 using Obj = QJsonObject;
-#ifdef QINGYIN_LOCAL_ONLY
 class QProcess;
+#ifdef QINGYIN_EMBEDDED
+class RequestJob;
 #else
+using RequestJob=QProcess;
+#endif
+#ifndef QINGYIN_LOCAL_ONLY
 #include <QProcess>
 #include <functional>
 
@@ -12,8 +16,8 @@ class Bridge final : public QObject {
 public:
     explicit Bridge(QObject *parent);
     ~Bridge() override;
-    QProcess *request(Obj request, Reply reply);
-    void abort(QProcess *&process);
+    RequestJob *request(Obj request, Reply reply);
+    void abort(RequestJob *&process);
 #ifdef QINGYIN_KEYRING
     void keyring(QString action, QString provider, const Obj &auth, Reply reply);
 #endif

@@ -67,7 +67,8 @@ function bdPlaylists(data, first) {
     if (!item?.id || result.some(row=>row.id===String(item.id))) return;
     result.push({provider:'bd', kind:'playlist', id:String(item.id),
       title:text(isLiked ? '我喜欢' : item.name) || '未命名歌单',
-      count:seconds(item.musicCount ?? item.musicCnt), source:Number(item.sourceType) || source});
+      count:seconds(item.musicCount ?? item.musicCnt), source:Number(item.sourceType) || source,
+      owned:source===5});
   };
   if (first) {
     add(data.liked,5,true);
@@ -80,7 +81,9 @@ function bdPlaylists(data, first) {
 function page(rows, offset, total, rawCount, cursor) {
   const next = cursor ? Number(cursor.nextOffset) : offset+limit;
   const more = cursor ? cursor.hasMore : rawCount >= limit && (!Number(total) || next < Number(total));
-  return {items:rows.filter(Boolean), next:more && next>offset ? next : -1};
+  const result={items:rows.filter(Boolean), next:more && next>offset ? next : -1};
+  if(total!=null && Number.isSafeInteger(+total) && +total>=0) result.total=+total;
+  return result;
 }
 
 function mediaUrl(s) {

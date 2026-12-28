@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(qingyin VERSION 1.0.0 LANGUAGES CXX)
+project(qingyin VERSION 1.1.0 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
@@ -15,11 +15,15 @@ if(ANDROID OR CMAKE_SYSTEM_NAME STREQUAL "OHOS")
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     set(linux_desktop ON)
 endif()
-# A desktop Node subprocess, WebEngine helper and a session bus are not mobile APIs.
-cmake_dependent_option(QINGYIN_LOCAL_ONLY "Only local files, queue and lyrics" OFF "NOT mobile" ON)
-cmake_dependent_option(QINGYIN_MPRIS "Linux desktop media controls" ON "linux_desktop;NOT QINGYIN_LOCAL_ONLY" OFF)
-cmake_dependent_option(QINGYIN_KEYRING "Optional Secret Service persistence" ON "linux_desktop;NOT QINGYIN_LOCAL_ONLY" OFF)
-cmake_dependent_option(QINGYIN_WEB_LOGIN "On-demand official sign-in window" ON "linux_desktop;NOT QINGYIN_LOCAL_ONLY" OFF)
+# The mobile runtime can also be built on Linux for device-independent tests.
+cmake_dependent_option(QINGYIN_LOCAL_ONLY "Only local files, queue and lyrics" OFF "NOT mobile" OFF)
+cmake_dependent_option(QINGYIN_EMBEDDED "Use the in-app provider runtime" ${mobile} "NOT QINGYIN_LOCAL_ONLY" OFF)
+if(mobile)
+    set(QINGYIN_EMBEDDED ON)
+endif()
+cmake_dependent_option(QINGYIN_MPRIS "Linux desktop media controls" ON "linux_desktop;NOT QINGYIN_LOCAL_ONLY;NOT QINGYIN_EMBEDDED" OFF)
+cmake_dependent_option(QINGYIN_KEYRING "Optional Secret Service persistence" ON "linux_desktop;NOT QINGYIN_LOCAL_ONLY;NOT QINGYIN_EMBEDDED" OFF)
+cmake_dependent_option(QINGYIN_WEB_LOGIN "On-demand official sign-in window" ON "linux_desktop;NOT QINGYIN_LOCAL_ONLY;NOT QINGYIN_EMBEDDED" OFF)
 message(STATUS "Qingyin ${CMAKE_SYSTEM_NAME} local-only=${QINGYIN_LOCAL_ONLY} MPRIS=${QINGYIN_MPRIS} keyring=${QINGYIN_KEYRING} web-login=${QINGYIN_WEB_LOGIN}")
 
 set(qt_min_version 6.6)
@@ -52,6 +56,7 @@ if(ANDROID)
     # without adjusting its virtual address. Keep the original ELF layout.
     set(apk_template "${CMAKE_CURRENT_BINARY_DIR}/qingyin-apk-template")
     configure_file(android/AndroidManifest.xml "${apk_template}/AndroidManifest.xml" COPYONLY)
+    configure_file(android/PlatformLogin.java "${apk_template}/src/org/qingyin/player/PlatformLogin.java" COPYONLY)
     configure_file(android/res/drawable/qingyin.xml "${apk_template}/res/drawable/qingyin.xml" COPYONLY)
     set(qt_gradle "${QT6_INSTALL_PREFIX}/${QT6_INSTALL_DATA}/src/android/templates/build.gradle")
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${qt_gradle}")
@@ -59,6 +64,7 @@ if(ANDROID)
     string(APPEND gradle "\nandroid.packaging.jniLibs.keepDebugSymbols.add('**/libavformat.so')\n")
     file(CONFIGURE OUTPUT "${apk_template}/build.gradle" CONTENT "${gradle}" @ONLY)
     set_target_properties(qingyin PROPERTIES QT_ANDROID_PACKAGE_NAME "org.qingyin.player"
+        QT_ANDROID_VERSION_CODE 2
         QT_ANDROID_APP_NAME "轻音" QT_ANDROID_VERSION_NAME "${PROJECT_VERSION}"
         QT_ANDROID_COMPILE_SDK_VERSION 36 QT_ANDROID_TARGET_SDK_VERSION 36
         QT_ANDROID_SDK_BUILD_TOOLS_REVISION "36.0.0"
@@ -79,7 +85,7 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "OHOS")
         QT_HARMONYOS_APP_VENDOR "Qingyin"
         QT_HARMONYOS_APP_ICON "${CMAKE_CURRENT_SOURCE_DIR}/assets/qingyin.svg"
         QT_HARMONYOS_APP_VERSION_NAME "${PROJECT_VERSION}"
-        QT_HARMONYOS_APP_VERSION_CODE 10000)
+        QT_HARMONYOS_APP_VERSION_CODE 10100)
 endif()
 if(QINGYIN_MPRIS)
     find_package(Qt6 REQUIRED COMPONENTS DBus)
@@ -90,19 +96,28 @@ endif()
 if(QINGYIN_KEYRING)
     target_compile_definitions(player_ui PUBLIC QINGYIN_KEYRING)
 endif()
+if(QINGYIN_LOCAL_ONLY OR QINGYIN_EMBEDDED)
+    target_compile_definitions(player_ui PUBLIC QINGYIN_COMPACT)
+endif()
 if(QINGYIN_LOCAL_ONLY)
     target_compile_definitions(player_ui PUBLIC QINGYIN_LOCAL_ONLY)
 else()
-    target_sources(player_ui PRIVATE src/bridge.hpp src/bridge.cpp)
-    target_sources(player_core PRIVATE src/login.cpp src/sources.cpp)
+    target_sources(player_ui PRIVATE src/bridge.hpp src/errors.cpp)
+    target_sources(player_core PRIVATE src/login.cpp src/sources.cpp src/import.cpp)
+endif()
+if(QINGYIN_EMBEDDED)
+    include(mobile/embedded.cmake)
+elseif(NOT QINGYIN_LOCAL_ONLY)
+    target_sources(player_ui PRIVATE src/bridge.cpp)
     # The account helper has a separate lifetime and no channel back to the player.
     qt_add_executable(qingyin-spotify WIN32 src/spotify-main.cpp src/spotify.cpp assets/assets.qrc)
     target_link_libraries(qingyin-spotify PRIVATE player_ui)
     add_dependencies(qingyin qingyin-spotify)
     install(TARGETS qingyin-spotify RUNTIME DESTINATION bin)
 
-    set(worker_files service/providers.cjs service/catalog.cjs service/worker.cjs
+    set(worker_files service/providers.cjs service/catalog.cjs service/worker.cjs service/playlist.cjs
         service/platforms.cjs service/lyrics.cjs service/spotify.cjs service/lx.cjs
+        service/lx-info.cjs service/kg-bindings.cjs
         service/lx-https.cjs service/lx-runtime.js service/package.json service/package-lock.json)
     if(WIN32)
         # Avoid Windows developer mode / elevated symlink privileges. Multi-config
@@ -136,6 +151,10 @@ if(QINGYIN_WEB_LOGIN)
 endif()
 
 if(NOT mobile)
+    if(NOT QINGYIN_EMBEDDED)
+        target_compile_definitions(player_core PUBLIC QINGYIN_DESKTOP)
+        target_sources(player_core PRIVATE src/tray.cpp)
+    endif()
     install(TARGETS qingyin RUNTIME DESTINATION bin)
     if(linux_desktop)
         install(FILES assets/qingyin.svg DESTINATION share/icons/hicolor/scalable/apps)
@@ -171,7 +190,9 @@ if(BUILD_TESTING AND NOT mobile AND (NOT CMAKE_CROSSCOMPILING OR CMAKE_CROSSCOMP
             "QT_QPA_PLATFORM=offscreen;QT_LOGGING_RULES=qt.multimedia.*=false")
     endfunction()
     qingyin_ui_test(local local_tests tests/local.cpp)
-    if(NOT QINGYIN_LOCAL_ONLY)
+    if(QINGYIN_EMBEDDED)
+        qingyin_ui_test(embedded embedded_tests tests/embedded.cpp)
+    elseif(NOT QINGYIN_LOCAL_ONLY)
         find_package(Qt6 REQUIRED COMPONENTS Network)
         qingyin_ui_test(window gui_tests tests/gui.cpp src/spotify.cpp)
         target_link_libraries(gui_tests PRIVATE Qt6::Network)
@@ -193,7 +214,7 @@ if(BUILD_TESTING AND NOT mobile AND (NOT CMAKE_CROSSCOMPILING OR CMAKE_CROSSCOMP
         if(NOT node_version OR node_version VERSION_LESS 24)
             message(FATAL_ERROR "Online tests require Node.js 24 or newer. Check QINGYIN_NODE_EXECUTABLE.")
         endif()
-        foreach(test_name IN ITEMS providers spotify)
+        foreach(test_name IN ITEMS providers spotify playlist)
             add_test(NAME ${test_name} COMMAND "${QINGYIN_NODE_EXECUTABLE}" --test
                 "${CMAKE_CURRENT_SOURCE_DIR}/tests/${test_name}.test.cjs")
             set_tests_properties(${test_name} PROPERTIES TIMEOUT 60)

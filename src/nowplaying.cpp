@@ -21,7 +21,6 @@ void Window::showLyrics(bool on) {
         lyricsPage=new LyricsPage;
         pages->addWidget(lyricsPage);
         connect(lyricsPage,&LyricsPage::backRequested,this,&Window::goBack);
-        connect(lyricsPage,&LyricsPage::fileRequested,this,&Window::chooseLyrics);
         connect(lyricsPage,&LyricsPage::retryRequested,this,[this]{updateLyrics(true);});
         connect(lyricsPage,&LyricsPage::seekRequested,this,[this](qint64 ms){
             if(canSeek()) seek(ms);
@@ -74,13 +73,13 @@ void Window::updateLyrics(bool reload) {
                 if(file.isFile() && !file.isSymLink()) {loadLyricFile(file.filePath());return;}
             }
         }
-        lyricsPage->message(item["document"].toBool()?"可为这首歌选择本地 .lrc 歌词文件。":
-            "暂无本地歌词\n可打开 .lrc 文件，或将同名歌词放在音频旁。");
+        lyricsPage->message(item["document"].toBool()?"暂无本地歌词":
+            "暂无本地歌词\n同名 .lrc 文件可随音频自动加载。");
         return;
     }
 #ifndef QINGYIN_LOCAL_ONLY
     if(p=="bili") {
-        lyricsPage->message("此平台暂不提供歌曲歌词\n可打开本地 .lrc 文件。");
+        lyricsPage->message("此平台暂不提供歌曲歌词。");
         return;
     }
     lyricsPage->message("正在获取歌词…");
@@ -91,7 +90,7 @@ void Window::updateLyrics(bool reload) {
         lyricJob=nullptr;
         if(!r["ok"].toBool()) {
             const bool offline=r["code"]=="network" || r["code"]=="timeout";
-            lyricsPage->message(offline?"未能连接歌词服务，请检查网络。":"平台暂未提供可用歌词，可打开本地 .lrc 文件。",true);
+            lyricsPage->message(offline?"未能连接歌词服务，请检查网络。":"平台暂未提供可用歌词。",true);
             return;
         }
         lyricsPage->setLyrics(r["lyrics"].toString(),position());
@@ -99,8 +98,8 @@ void Window::updateLyrics(bool reload) {
 #endif
 }
 void Window::chooseLyrics() {
-    if(lyricKey.isEmpty() || findChild<QFileDialog *>("lyricChooser")) return;
-    auto *picker=new QFileDialog(this,"为当前歌曲打开歌词");
+    if(now().isEmpty() || findChild<QFileDialog *>("lyricChooser")) return;
+    auto *picker=new QFileDialog(this,"选择本地歌词");
 #ifdef Q_OS_ANDROID
     // Document providers disagree on the MIME type of LRC. Validate the
     // selected bytes instead of hiding valid files in the system picker.
@@ -111,9 +110,13 @@ void Window::chooseLyrics() {
     picker->setFileMode(QFileDialog::ExistingFile);
     picker->setObjectName("lyricChooser");
     picker->setAttribute(Qt::WA_DeleteOnClose);
-    connect(picker,&QDialog::accepted,this,[this,picker,key=lyricKey]{
-        if(lyricKey!=key || !nowPlaying->isChecked()) return;
+    connect(picker,&QDialog::accepted,this,[this,picker,key=rowKey(now()),serial=trackSerial]{
+        if(serial!=trackSerial || now().isEmpty() || rowKey(now())!=key) return;
         const auto url=picker->selectedUrls().value(0);
+        if(!nowPlaying->isChecked()) {
+            lyricKey=key; // A manual selection should not start an online lookup.
+            showLyrics(true);
+        }
         if(url.isLocalFile()) loadLyricFile(url.toLocalFile());
 #ifdef Q_OS_ANDROID
         else if(url.scheme()=="content") loadLyricFile(url.toString(QUrl::FullyEncoded));

@@ -91,6 +91,11 @@ def run_tests(binary, directory):
         assert not props.Get(PLAYER, 'CanSeek')
         assert not props.Get(PLAYER, 'Metadata')
         root.Raise()
+        # Opening the launcher again should return to the running player.
+        again = subprocess.run([binary], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                               stderr=subprocess.DEVNULL, timeout=5, check=True)
+        assert again.returncode == 0 and empty.poll() is None
+        assert not any(name.startswith(NAME + '.instance') for name in bus.list_names())
         expect_error(player.PlayPause)
         for uri in ('https://example.org/file.wav', 'file://remote/file.wav',
                     files[0].as_uri()+'?query', 'file:///missing-audio.mp3'):

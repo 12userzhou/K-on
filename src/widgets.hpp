@@ -8,6 +8,9 @@
 struct Colors {
     QString bg,panel,inner,text,second,muted,line,hover,accent,selected,active,warning;
 };
+class QDialog;
+class QVBoxLayout;
+QVBoxLayout *dialogBody(QDialog *dialog,QSize preferred={});
 Colors colors();
 QString styleSheet(const Colors &c);
 QIcon glyph(const QString &name,const QString &color, int dimension=20);

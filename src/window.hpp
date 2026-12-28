@@ -16,7 +16,7 @@
 #include <optional>
 
 struct Page {
-    QString provider, op, title, query;
+    QString provider, op, title, query, channel;
     Obj item;
     QList<Obj> rows;
     int next=-1;
@@ -25,8 +25,11 @@ struct Page {
     bool viaLx=false;
 };
 class PlayerBus;
+class QSystemTrayIcon;
+class QMenu;
 class LyricsPage;
 class QHBoxLayout;
+class QBoxLayout;
 class QStackedWidget;
 class Window final : public QWidget {
     Q_OBJECT
@@ -35,6 +38,10 @@ public:
     ~Window() override;
     bool openFiles(const QStringList &paths, bool start=true);
     void raisePlayer();
+#ifdef QINGYIN_DESKTOP
+    void setupTray();
+    void quitPlayer();
+#endif
     enum class Advance { Manual, Automatic, Remote };
     void changeTrack(int delta, Advance cause=Advance::Manual);
     void toggle();
@@ -62,16 +69,33 @@ protected:
 private:
     friend class GuiTests;
     friend class LocalTests;
+    friend class EmbeddedTests;
     friend class Transport;
+    friend class PlaylistTransfer;
     QString source;
     QString quality;
     QSettings settings;
+#ifdef QINGYIN_DESKTOP
+    QSystemTrayIcon *tray=nullptr;
+    bool quitting=false;
+    void addExitActions(QMenu &menu);
+    bool backgroundAvailable() const;
+#endif
 #ifndef QINGYIN_LOCAL_ONLY
     Bridge bridge;
     QHash<QString,QString> lxCatalogDevices;
     QHBoxLayout *catalogHeader=nullptr;
+#ifdef QINGYIN_EMBEDDED
+    QBoxLayout *headerRows=nullptr;
+    QHBoxLayout *queryRow=nullptr;
+#endif
     QLabel *brandName=nullptr;
+    QPushButton *importButton=nullptr,*submitSearch=nullptr;
     void layoutCatalogHeader();
+    void importPlaylist(const Obj &from={});
+    void showImported();
+    void openImported(const Obj &entry);
+    void removeImported(const Obj &entry);
 #endif
     QHash<QString, Obj> accounts;
     QSet<QString> expiredAccounts;
@@ -81,8 +105,8 @@ private:
     QList<Page> history;
     bool queueView=false, loading=false, failed=false, retryMore=false;
     bool queueFailed=false, pageCheckPending=false;
-    QProcess *listJob=nullptr, *playJob=nullptr, *loginJob=nullptr, *moreJob=nullptr;
-    QProcess *lyricJob=nullptr;
+    RequestJob *listJob=nullptr, *playJob=nullptr, *loginJob=nullptr, *moreJob=nullptr;
+    RequestJob *lyricJob=nullptr;
     QStackedWidget *pages=nullptr;
     LyricsPage *lyricsPage=nullptr;
     QPushButton *nowPlaying=nullptr;
@@ -92,7 +116,9 @@ private:
     quint64 playSerial=0, trackSerial=0;
     bool dragging=false, pausedSelection=false;
     QPointer<QDialog> loginDialog;
+#ifndef QINGYIN_EMBEDDED
     QHash<QString,QProcess *> siteWindows;
+#endif
     void openSite(const QString &provider);
     QMediaPlayer *media=nullptr;
     QAudioOutput *out=nullptr;
@@ -125,6 +151,7 @@ private:
     void login(QString provider, std::function<void()> after={});
     void accountMenu();
     void choose(QString provider);
+    void displayChannel(const QString &provider);
     void home();
     void navigate(Page dest,bool remember=true);
     void goBack();

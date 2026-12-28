@@ -22,7 +22,6 @@ public:
     void sync(qint64 position);
 signals:
     void backRequested();
-    void fileRequested();
     void retryRequested();
     void seekRequested(qint64 time);
 protected:

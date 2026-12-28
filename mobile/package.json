@@ -1,0 +1,7 @@
+{
+  "dependencies": {
+    "buffer": "6.0.3",
+    "core-js-pure": "3.46.0",
+    "esbuild": "0.28.2"
+  }
+}

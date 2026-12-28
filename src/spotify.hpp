@@ -10,14 +10,14 @@ class QLabel;
 // Standalone identity verification. The media player never receives this profile.
 class SpotifyLogin final : public QDialog {
 public:
-    SpotifyLogin();
+    explicit SpotifyLogin(QWidget *parent=nullptr);
     ~SpotifyLogin() override;
 protected:
     void done(int result) override;
 private:
     friend class GuiTests;
     Bridge bridge;
-    QProcess *job=nullptr;
+    RequestJob *job=nullptr;
     QTimer expiry;
     QLineEdit *client=nullptr;
     QPushButton *action=nullptr,*official=nullptr;

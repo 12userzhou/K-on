@@ -16,6 +16,42 @@ process.stdin.setEncoding('utf8');
 process.stdin.on('data',chunk=>raw+=chunk);
 process.stdin.on('end',()=>{
   const q=JSON.parse(raw);
+  // Synthetic transfer. The worker never uses a network or stores credentials.
+  if(q.op.startsWith('playlist-') || q.item?.id==='730' ||
+     (q.provider==='tx' && q.auth?.session?.transfer)) {
+    const reply=data=>console.log(JSON.stringify(data || {ok:false,code:'invalid'}));
+    const track=(p,n)=>({provider:p,id:String(n),songId:String(n),title:'测试曲目 '+n,
+      artist:'轻音测试',album:'原版',seconds:180,freeSign:'private-flag',session:'private-session',
+      url:'https://audio.example.com/list',path:'private-path'});
+    const own={kind:'playlist',provider:'tx',id:'801',title:'我的歌单',dirId:'7',owned:true};
+    if(q.op==='playlist-input') {
+      reply(!q.auth && q.format==='link' && q.input==='https://music.163.com/playlist?id=730' &&
+        {ok:true,item:{kind:'playlist',id:'730',provider:'wy',publicList:true}});
+    } else if(q.op==='tracks' && q.item?.id==='730') {
+      reply(!q.auth && q.provider==='wy' && q.item.publicList && {ok:true,listTitle:'原歌单',
+        items:(q.offset?[1,2]:[1]).map(i=>track('wy',i)),total:2,next:q.offset?-1:1});
+    } else if(q.op==='playlist-match') {
+      const index=Number(q.song.title.split(' ').pop());
+      const safe=q.provider==='tx' && !q.auth && !q.script && /^[a-f0-9]{32}$/.test(q.device) &&
+        Object.keys(q.song).every(k=>['title','artist','album','seconds'].includes(k));
+      reply(safe && {ok:true,items:[track('tx',index),track('tx',3)],auto:index===1 || q.term==='手动重搜'});
+    } else if(!q.auth?.session?.transfer || q.provider!=='tx') reply();
+    else if(q.op==='library') reply({ok:true,items:[{...own,owned:false,id:'800'},own],next:-1});
+    else if(q.op==='tracks' && q.item.id==='801') {
+      // The first song is already present. A stale read-back after the write
+      // must be reported as unconfirmed, never retried automatically.
+      reply({ok:true,items:[track('tx',1)],next:-1});
+    } else if(q.op==='tracks' && q.item.id==='802') reply({ok:true,items:[track('tx',1),track('tx',2)],next:-1});
+    else if(q.op==='playlist-create') reply(q.confirmed && q.name==='原歌单' &&
+      {ok:true,destination:{provider:'tx',id:'802',dirId:'8'}});
+    else if(q.op==='playlist-add') {
+      const expected=q.destination?.id==='801'?'2':'1,2';
+      reply(q.confirmed && q.songs.map(v=>v.songId).join(',')===expected &&
+        q.songs.every(v=>v.provider==='tx' && !v.freeSign && !v.session && !v.url && !v.path) &&
+        {ok:true,accepted:q.songs.length});
+    } else reply();
+    return;
+  }
   if(q.op==='spotify-login') {
     if(Object.keys(q).length!==3 || q.provider!=='spotify' || !q.clientId) {
       console.log(JSON.stringify({ok:false,code:'invalid'}));return;

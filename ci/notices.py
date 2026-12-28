@@ -64,7 +64,7 @@ def collect(options):
                     output.write(path, "sbom/" + path.name)
         if options.harmony:
             for name in ("napi/LICENSE.md", "freetype/LICENSE.TXT", "freetype/docs/FTL.TXT",
-                         "expat/COPYING", "fontconfig/COPYING"):
+                         "expat/COPYING", "fontconfig/COPYING", "openssl/LICENSE.txt"):
                 output.write(options.harmony / name, name)
         for license_name in ("GPL-3.0-only", "LGPL-3.0-only"):
             output.getinfo(f"qtbase/LICENSES/{license_name}.txt")

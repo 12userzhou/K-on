@@ -1,6 +1,7 @@
 'use strict';
 
 const {Failure, limit, mediaUrl, page, text} = require('./catalog.cjs');
+const {safeId}=require('./playlist.cjs');
 const {toDataURL} = require('qrcode');
 
 const userAgent = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/132.0.0.0 Safari/537.36';
@@ -67,7 +68,7 @@ function qqSong(s) {
   return song('tx',s?.songmid || s?.mid,s?.songname || s?.name || s?.title,names(s?.singer),
     s?.albumname || s?.album?.name,s?.interval,
     {songId:text(s?.songid || s?.id),albumId:text(s?.albummid || s?.album?.mid),
-     mediaId:text(s?.strMediaMid || s?.media_mid || s?.file?.media_mid)});
+     mediaId:text(s?.strMediaMid || s?.media_mid || s?.file?.media_mid),songType:number(s?.type)});
 }
 async function wechatImage(uuid) {
   if (!/^[A-Za-z0-9_-]{4,128}$/.test(uuid)) throw new Failure('invalid-response');
@@ -115,13 +116,33 @@ async function tencent(q,{poll,request=read,qq=require('qqmusic-api-enhanced'),g
     const songs=data.data?.song;
     return listPage(songs?.list,qqSong,offset,songs?.totalnum);
   }
-  if (!session?.cookie) throw new Failure('auth-required');
+  const shared=q.op==='tracks' && q.item.publicList===true;
+  if (!shared && !session?.cookie) throw new Failure('auth-required');
   const api=async(method,params={})=>{
-    const {body}=await qq[method]({...params,cookie:session.cookie});
+    const {body}=await qq[method]({...params,...(shared?{}:{cookie:session.cookie})});
     if ([301,401,1000,1001].includes(+body?.code)) throw new Failure('auth-required');
     if (![0,200].includes(+body?.code)) throw new Failure('unavailable');
     return body;
   };
+  if(q.op==='playlist-create' || q.op==='playlist-add') {
+    const create=q.op==='playlist-create';
+    const param=create?{dirName:q.name}:{
+      dirId:Number(q.destination.dirId),tid:Number(q.destination.id),bFmtUtf8:true,
+      v_songInfo:q.songs.map(s=>({songId:+s.songId,
+        songType:!s.songType || s.songType===1?0:[5,111,112,113].includes(s.songType)?s.songType:1}))
+    };
+    const {body,status}=await qq.requestCgi(
+      'music.musicasset.'+(create?'PlaylistBaseWrite':'PlaylistDetailWrite'),
+      create?'AddPlaylist':'AddSonglist',param,{cookie:session.cookie,platform:'web',timeout:12500});
+    if(status===401 || [301,401,1000,1001].includes(+body?.code)) throw new Failure('auth-required');
+    if(status===429) throw new Failure('rate-limited');
+    if(status!==200 || (body?.code!=null && +body.code!==0) || ![0,'0'].includes(body?.retCode))
+      throw new Failure('unavailable');
+    if(!create) return {accepted:q.songs.length};
+    const id=text(body.result?.tid),dirId=text(body.result?.dirId);
+    if(!safeId(id) || !safeId(dirId)) throw new Failure('invalid-response');
+    return {destination:{provider:'tx',id,dirId}};
+  }
   if (q.op==='web-auth') {
     const uin=String(session.uin||'').replace(/^o0*/,'');
     if (!positiveId(uin) || !/(?:^|; )(?:qm_keyst|qqmusic_key)=[^;]+/.test(session.cookie))
@@ -137,14 +158,25 @@ async function tencent(q,{poll,request=read,qq=require('qqmusic-api-enhanced'),g
     const rows=[data?.list,data?.playlists,data?.playlist,data?.dirlist,data?.disslist,
       data?.created,data?.collected,data?.favlist,data?.v_playlist,data?.data?.list].filter(Array.isArray);
     if (!rows.length) throw new Failure('invalid-response');
-    return listPage(rows.flat(),v=>playlist('tx',v.tid || v.dissid || v.disstid || v.id,
-      v.dissname || v.name || v.title || v.dirname,v.song_cnt || v.songnum || v.song_count || v.songNum),
-      0,null,{hasMore:false});
+    return listPage(rows.flat(),v=>{
+      const item=playlist('tx',v.tid || v.dissid || v.disstid || v.id,
+        v.dissname || v.name || v.title || v.dirname || v.dirName,
+        v.song_cnt || v.songnum || v.song_count || v.songNum);
+      const dirId=text(v.dirId??v.dirid);
+      if(item && safeId(dirId) && !v.invalid &&
+        (String(v.uin)===String(session.uin) || data.created?.includes(v) || data.v_playlist?.includes(v))) {
+        item.dirId=dirId; item.owned=true;
+      }
+      return item;
+    },0,null,{hasMore:false});
   }
   if (q.op==='tracks') {
-    if (!positiveId(q.item.id)) throw new Failure('invalid');
+    if (!safeId(String(q.item.id))) throw new Failure('invalid');
     const d=await api('playlist_track_all',{id:q.item.id,limit,offset});
-    return listPage(d.songs,qqSong,offset,d.total);
+    const result=listPage(d.songs,qqSong,offset,d.total);
+    if(d.raw?.dirinfo) result.listTitle=text(d.raw.dirinfo.title||d.raw.dirinfo.dirName);
+    if(d.raw?.hasmore && d.songs.length>0) result.next=offset+d.songs.length;
+    return result;
   }
   if (!/^[a-z0-9]{1,48}$/i.test(q.item.id)) throw new Failure('invalid');
   const type={standard:'128',high:'320',lossless:'flac'}[q.quality];
@@ -195,7 +227,8 @@ async function netease(q,{poll,request=read}) {
     const {data:{unikey}}=await api('login/qrcode/unikey',{type:1});
     if (!unikey) throw new Failure('invalid-response');
     let cookie;
-    await poll(await toDataURL(origin+'login?codekey='+encodeURIComponent(unikey)),async()=>{
+    const url=origin+'login?codekey='+encodeURIComponent(unikey);
+    await poll(await toDataURL(url),async()=>{
       const response=await api('login/qrcode/client/login',{key:unikey,type:1,timestamp:Date.now()});
       if (response.data.code===803) {
         cookie=sessionCookies(response.cookies,['MUSIC_U','__csrf']);
@@ -203,7 +236,7 @@ async function netease(q,{poll,request=read}) {
         return 'confirmed';
       }
       return ({800:'expired',801:'waiting',802:'scanned'})[response.data.code] || 'expired';
-    });
+    },url);
     return signedIn(cookie);
   }
   if (q.op==='search') {
@@ -211,10 +244,31 @@ async function netease(q,{poll,request=read}) {
     const d=data.result;
     return listPage(d?.songs || (d?.songCount===0 ? [] : null),cloudSong,offset,d?.songCount);
   }
-  if (!session?.cookie || !positiveId(session.uid)) throw new Failure('auth-required');
+  if (!(q.op==='tracks' && q.item.publicList===true) && (!session?.cookie || !positiveId(session.uid)))
+    throw new Failure('auth-required');
+  if(q.op==='playlist-create' || q.op==='playlist-add') {
+    const create=q.op==='playlist-create';
+    const token=session.cookie.match(/(?:^|;\s*)__csrf=([^;]+)/)?.[1];
+    const params=create?{name:q.name,type:'NORMAL',privacy:10}:
+      {pid:q.destination.id,op:'add',trackIds:JSON.stringify(q.songs.map(s=>s.id)),imme:'true'};
+    if(token) params.csrf_token=token;
+    const {data}=await request(origin+'api/playlist/'+(create?'create':'manipulate/tracks'),
+      params,origin,session.cookie,false,true);
+    if([301,401,-460].includes(+data.code)) throw new Failure('auth-required');
+    if([405,406,429].includes(+data.code)) throw new Failure('verify');
+    if(+data.code!==200) throw new Failure('unavailable');
+    if(!create) return {accepted:q.songs.length};
+    const id=text(data.id || data.playlist?.id);
+    if(!positiveId(id)) throw new Failure('invalid-response');
+    return {destination:{provider:'wy',id}};
+  }
   if (q.op==='library') {
     const {data}=await api('user/playlist',{uid:session.uid,limit,offset});
-    return listPage(data.playlist,v=>playlist('wy',v.id,v.name,v.trackCount),offset,null,
+    return listPage(data.playlist,v=>{
+      const item=playlist('wy',v.id,v.name,v.trackCount);
+      if(item) item.owned=String(v.userId??v.creator?.userId)===String(session.uid) && !v.subscribed;
+      return item;
+    },offset,null,
       {hasMore:data.more ?? data.playlist?.length===limit,nextOffset:offset+limit});
   }
   if (!positiveId(q.item.id)) throw new Failure('invalid');
@@ -222,12 +276,20 @@ async function netease(q,{poll,request=read}) {
     const {data}=await api('v6/playlist/detail',{id:q.item.id,n:limit,s:0});
     const d=data.playlist || data.result;
     if (!d) throw new Failure('invalid-response');
-    if (!d.trackIds) return listPage(d.tracks?.slice(offset,offset+limit),cloudSong,offset,d.tracks?.length);
+    const meta={listTitle:text(d.name),total:Math.max(number(d.trackCount),d.trackIds?.length||0,d.tracks?.length||0)};
+    if (!d.trackIds) return {...listPage(d.tracks?.slice(offset,offset+limit),cloudSong,offset,d.tracks?.length),...meta};
+    if(!Array.isArray(d.trackIds)) throw new Failure('invalid-response');
     const ids=d.trackIds.slice(offset,offset+limit).map(t=>t.id).filter(positiveId);
-    if (!ids.length) return {items:[],next:-1};
-    const detail=await api('v3/song/detail',{c:JSON.stringify(ids.map(id=>({id})))});
-    return listPage(detail.data.songs,cloudSong,offset,null,
-      {hasMore:offset+limit<d.trackIds.length,nextOffset:offset+limit});
+    const found=new Map((d.tracks||[]).map(s=>[String(s.id),s]));
+    const missing=ids.filter(id=>!found.has(String(id)));
+    if(missing.length) {
+      const detail=await api('v3/song/detail',{c:JSON.stringify(missing.map(id=>({id})))});
+      if(!Array.isArray(detail.data.songs)) throw new Failure('invalid-response');
+      for(const s of detail.data.songs) found.set(String(s.id),s);
+    }
+    const rows=ids.map(id=>found.get(String(id))).filter(Boolean);
+    return {...listPage(rows,cloudSong,offset,null,
+      {hasMore:offset+limit<d.trackIds.length,nextOffset:offset+limit}),...meta};
   }
   const br={standard:128000,high:320000,lossless:999000}[q.quality];
   const {data}=await api('song/enhance/player/url',{ids:JSON.stringify([Number(q.item.id)]),br});
@@ -245,7 +307,7 @@ function biliSong(v) {
   const audio=v.type===12;
   return song('bili',audio?'au'+v.id:v.bvid || v.bv_id || v.aid && 'av'+v.aid,v.title,
     v.author || v.upper?.name || v.owner?.name,v.typename || v.tname || (audio?'音频':'音乐区'),seconds,
-    {cid:text(v.cid)});
+    {cid:text(v.cid),aid:text(v.aid || (audio?'':v.id))});
 }
 async function bilibili(q,{poll,request=read}) {
   const site='https://www.bilibili.com/';
@@ -277,7 +339,7 @@ async function bilibili(q,{poll,request=read}) {
         return 'confirmed';
       }
       return ({86101:'waiting',86090:'scanned',86038:'expired'})[data.code] || 'expired';
-    });
+    },qr.url);
     return {auth};
   }
   if (q.op==='web-auth') {
@@ -312,15 +374,32 @@ async function bilibili(q,{poll,request=read}) {
     return listPage(data?.result || (data?.numResults===0?[]:null),biliSong,offset,null,
                     {hasMore:pn<data?.numPages,nextOffset:offset+size});
   }
-  if (!session?.cookie || !positiveId(session.uid)) throw new Failure('auth-required');
+  if (!(q.op==='tracks' && q.item.publicList===true) && (!session?.cookie || !positiveId(session.uid)))
+    throw new Failure('auth-required');
+  if(q.op==='playlist-add') {
+    const csrf=session.cookie.match(/(?:^|;\s*)bili_jct=([^;]+)/)?.[1];
+    if(!csrf) throw new Failure('auth-required');
+    const item=q.songs[0],audio=item.id.startsWith('au');
+    const {data}=await request('https://api.bilibili.com/x/v3/fav/resource/deal',
+      {rid:audio?item.id.slice(2):item.aid,type:audio?12:2,add_media_ids:q.destination.id,csrf},
+      site,session.cookie,false,true);
+    if([-101,-111].includes(+data.code)) throw new Failure('auth-required');
+    if(+data.code!==0) throw new Failure('unavailable');
+    return {accepted:1};
+  }
   if (q.op==='library') {
     const {data}=await api('/x/v3/fav/folder/created/list-all',{up_mid:session.uid});
-    return listPage(data?.list || [],v=>playlist('bili',v.id,v.title,v.media_count),0,null,{hasMore:false});
+    return listPage(data?.list || [],v=>{
+      const item=playlist('bili',v.id,v.title,v.media_count);
+      if(item) item.owned=true;
+      return item;
+    },0,null,{hasMore:false});
   }
   if (q.op==='tracks') {
     if (!positiveId(q.item.id)) throw new Failure('invalid');
     const {data}=await api('/x/v3/fav/resource/list',{media_id:q.item.id,pn,ps:size});
-    return listPage(data?.medias || [],biliSong,offset,null,{hasMore:data?.has_more,nextOffset:offset+size});
+    return {...listPage(data?.medias || [],biliSong,offset,data?.info?.media_count,
+      {hasMore:data?.has_more,nextOffset:offset+size}),listTitle:text(data?.info?.title)};
   }
   const id=q.item.id;
   if (/^au\d+$/.test(id)) {
@@ -353,8 +432,9 @@ async function kuwo(q,{request=read}) {
         || (data.result && data.result!=='ok')) throw new Failure('unavailable');
     if(shared) return {items:[{...playlist('kw',pid,data.title||data.name||'酷我歌单',data.total),publicList:true}],next:-1};
     if(!data.musiclist.length && offset<Number(data.total)) throw new Failure('unavailable');
-    return listPage(data.musiclist,s=>song('kw',text(s.id||s.musicrid).replace(/^MUSIC_/,''),
-      s.name||s.songname,s.artist,s.album,s.duration,{albumId:text(s.albumid)}),offset,data.total);
+    return {...listPage(data.musiclist,s=>song('kw',text(s.id||s.musicrid).replace(/^MUSIC_/,''),
+      s.name||s.songname,s.artist,s.album,s.duration,{albumId:text(s.albumid)}),offset,data.total),
+      listTitle:text(data.title||data.name)};
   }
   if (q.op!=='search') throw new Failure('unsupported');
   const {data}=await request('https://search.kuwo.cn/r.s',
@@ -392,7 +472,19 @@ async function migu(q,{mg=require('migu-api-enhanced')}) {
     return listPage(items,miguSong,offset,null,{hasMore:hasNext,nextOffset:offset+size});
   }
   const token=q.auth?.session?.pacmtoken;
-  if (!token || /[;\s]/.test(token)) throw new Failure('auth-required');
+  if (!(q.op==='tracks' && q.item.publicList===true) && (!token || /[;\s]/.test(token)))
+    throw new Failure('auth-required');
+  if(q.op==='playlist-create' || q.op==='playlist-add') {
+    const create=q.op==='playlist-create';
+    const response=create?await mg.addUserMyList(token,q.name):
+      await mg.addSongToMyList(token,q.destination.id,q.songs.map(s=>s.contentId).join(','));
+    const d=mgData(response?.data);
+    if(response?.data?.code==null) throw new Failure('invalid-response');
+    if(!create) return {accepted:q.songs.length};
+    const id=text(d?.musicListId??d?.playListId??d?.id??d);
+    if(!positiveId(id)) throw new Failure('invalid-response');
+    return {destination:{provider:'mg',id}};
+  }
   if (q.op==='web-auth') {
     const r=await mg.queryUserInfo(token);
     const user=mgData(r?.data);
@@ -421,7 +513,7 @@ async function migu(q,{mg=require('migu-api-enhanced')}) {
     const data=mgData(q.item.owned?(await mg.getUserLikeList(q.item.id,pn,size,token))?.data
         :await mg.getPlaylistSong(q.item.id,pn,size));
     const rows=mgRows(data);
-    return listPage(rows,miguSong,offset,null,{hasMore:data?.hasNext ??
+    return listPage(rows,miguSong,offset,data?.totalCount,{hasMore:data?.hasNext ??
       (data?.totalCount!=null?offset+size<+data.totalCount:rows.length>=size),nextOffset:offset+size});
   }
   if(q.op!=='audio') throw new Failure('unsupported');

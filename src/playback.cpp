@@ -46,6 +46,9 @@ void Window::activate(int i) {
     if(i<0 || i>=v.rows.size()) return;
     const Obj item=v.rows.at(i);
     if(item["kind"]=="playlist") {
+#ifndef QINGYIN_LOCAL_ONLY
+        if(item.contains("saved")) {openImported(item);return;}
+#endif
         Page dest;dest.op="tracks";dest.provider=item["provider"].toString();
         dest.viaLx=item["viaLx"].toBool();
         dest.title=item["title"].toString();dest.item=item;navigate(dest);
@@ -335,7 +338,11 @@ void Window::updateCard() {
         if(p=="local" && !item["album"].toString().isEmpty()) parts<<item["album"].toString();
         sub=parts.join(" · ");
     } else if(!queue.rows.isEmpty()) sub=QString("播放队列 · %1 首").arg(queue.rows.size());
-    const int available=qMax(38,nowPlaying->width()-(source=="local"?80:40));
+#ifdef QINGYIN_COMPACT
+    const int available=qMax(38,nowPlaying->width()-80);
+#else
+    const int available=qMax(38,nowPlaying->width()-40);
+#endif
     title->setText(title->fontMetrics().elidedText(main,Qt::ElideRight,available));
     detail->setText(detail->fontMetrics().elidedText(sub,Qt::ElideRight,available));
     nowPlaying->setToolTip((main+"\n"+sub+(item.isEmpty()?QString():"\n点击切换歌词   Ctrl+I")).toHtmlEscaped());
@@ -343,7 +350,12 @@ void Window::updateCard() {
 void Window::updatePlayer() {
     const auto c=colors();
     nowPlaying->setEnabled(!now().isEmpty());
-    if(source=="local") nowPlaying->setVisible(!now().isEmpty());
+#ifdef QINGYIN_COMPACT
+    nowPlaying->setVisible(!now().isEmpty());
+#endif
+#ifdef QINGYIN_EMBEDDED
+    if(height()<385) layoutCatalogHeader();
+#endif
     updateCard();
     updateLyrics();
     if(qualityButton) qualityButton->setText(qualityName(quality));

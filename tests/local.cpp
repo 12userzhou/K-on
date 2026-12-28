@@ -86,6 +86,8 @@ private slots:
         w.list->setCurrentRow(1);
         QTest::mouseClick(w.nowPlaying,Qt::LeftButton,Qt::NoModifier,QPoint(13,20));
         QVERIFY(w.lyricsPage && w.lyricsPage->isVisible());
+        for(auto *button:w.lyricsPage->findChildren<QPushButton *>())
+            QVERIFY(!button->text().contains("打开歌词"));
         QVERIFY(!w.lyricJob && w.queueView && w.play->isVisible() && w.progress->isVisible());
         auto *lines=w.lyricsPage->findChild<QListWidget *>("lyricLines");
         QVERIFY(lines);
@@ -118,6 +120,8 @@ private slots:
         QCOMPARE(w.track,1);
         QVERIFY(lines->isHidden() && w.lyricsPage->isVisible());
         w.play->click();
+        w.goBack();
+        QVERIFY(!w.nowPlaying->isChecked());
         w.chooseLyrics();
         auto *picker=w.findChild<QFileDialog *>("lyricChooser");
         QVERIFY(picker && picker->isVisible());
@@ -126,6 +130,7 @@ private slots:
         picker->selectFile(path);
         QMetaObject::invokeMethod(picker,"accept",Qt::QueuedConnection);
         QTRY_COMPARE(lines->count(),2);
+        QVERIFY(w.lyricsPage->isVisible());
         QCOMPARE(lines->item(0)->text(),"无时间戳");
         write(path,QByteArray(262145,'a'));
         w.loadLyricFile(path);

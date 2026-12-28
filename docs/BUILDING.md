@@ -6,12 +6,18 @@
 
 - CMake 3.21 或更新版本、C++17、Qt Widgets、Multimedia、Svg。桌面 Qt 最低 6.6。测试需要 Qt Test。Qt 的多媒体和平台插件必须与目标运行库版本一致。
 - 桌面联网版使用 Node.js 24 或更新版本。首次构建和锁文件变化后在配置 CMake 前运行 `npm --prefix service ci --ignore-scripts --no-fund --no-audit`。保留锁文件引用的 `service/vendor/KuGouMusicApi-v1.6.3.tgz`。无需执行依赖包的安装脚本。
-- `QINGYIN_NODE_EXECUTABLE` 指定测试使用的 Node.js。播放器只查找 Linux 的 `/usr/bin/node`，或 Windows 程序旁的 `node.exe` 和 `Program Files/nodejs/node.exe`。从安装目录运行时保留 `bin`、`share` 和平台插件的相对位置。
-- `QINGYIN_LOCAL_ONLY=ON` 只构建本地音频、队列和歌词，可省略 npm 步骤。移动平台自动使用此设置。桌面本地版使用同样的紧凑界面，可检查窄屏和触控操作。
+- `QINGYIN_NODE_EXECUTABLE` 指定测试与移动构建使用的主机 Node.js。播放器只查找 Linux 的 `/usr/bin/node`，或 Windows 程序旁的 `node.exe` 和 `Program Files/nodejs/node.exe`。从安装目录运行时保留 `bin`、`share` 和平台插件的相对位置。
+- `QINGYIN_LOCAL_ONLY=ON` 只构建本地音频、队列和歌词，可省略 npm 步骤。此模式限桌面。
+- Android 和 HarmonyOS 自动使用 `QINGYIN_EMBEDDED=ON`。主机还需 Node.js 24+、npm、C11 编译器、Perl、make 和目标 zlib。下面两条安装命令在项目根目录执行一次，锁文件变化后重跑。CMake 会按 SHA-256 校验 QuickJS-NG 源码。移动端内置原生运行时和固定版本的服务脚本，无需在手机安装 Node.js。
+
+```bash
+npm --prefix service ci --ignore-scripts --no-fund --no-audit
+npm --prefix mobile ci --ignore-scripts --no-fund --no-audit
+```
 
 ## Linux
 
-常规安装见 [README](../README.md)。完整构建建议确认存在 `qingyin-login`、`qingyin-spotify`、`qingyin` 三个文件和下列五组测试。
+常规安装见 [README](../README.md)。完整构建建议确认存在 `qingyin-login`、`qingyin-spotify`、`qingyin` 三个文件和下列六组测试。
 
 | CTest 组 | 覆盖范围 |
 | --- | --- |
@@ -19,6 +25,7 @@
 | `window` | 模拟登录、独立 Spotify 窗口、LX 音源管理、搜索、分页、队列和取消 |
 | `providers` | 模拟接口、平台限制、脚本隔离、HTTPS 链接导入和匿名歌词 |
 | `spotify` | 真实回环 HTTP 回调、模拟授权服务器、PKCE 和最小资料返回 |
+| `playlist` | 多平台链接、文本和文件解析、匹配评分、分页、模拟账号写入和权限检查 |
 | `mpris` | 独立 D-Bus、播放控制、元数据、多实例和退出 |
 
 `QINGYIN_WEB_LOGIN=OFF` 可关闭官网组件。未找到 WebEngineWidgets 时也会关闭它。关闭 `QINGYIN_MPRIS` 和 `QINGYIN_KEYRING` 可去掉会话 D-Bus 和密钥环依赖。MPRIS 测试还需要 dbus-run-session、Python dbus 和 gi。安装 playerctl 可以附带验证命令行控制。纯本地版只注册 `local`。
@@ -37,6 +44,19 @@ cmake --install build --prefix "$PWD/build/stage"
 
 Linux 构建包保留桌面入口、图标和服务依赖。目标系统仍需可用的 Qt 运行库、平台及多媒体插件，以及符合版本要求的 Node.js。跨发行版建议重新从源码构建。
 
+## 在 Linux 上验证移动端
+
+安装 Qt Network、zlib 开发文件并完成两组 npm 安装后，可以直接编译移动版的同一套 C++ 与服务代码。默认测试不联网。
+
+```bash
+cmake -S . -B build-embedded -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON \
+  -DQINGYIN_EMBEDDED=ON -DQINGYIN_NODE_EXECUTABLE="$(command -v node)"
+cmake --build build-embedded --parallel 4
+ctest --test-dir build-embedded --output-on-failure --no-tests=error
+```
+
+可选的 `QT_QPA_PLATFORM=offscreen QINGYIN_LIVE=1 build-embedded/embedded_tests` 会访问公开目录、测试网易云歌单向 QQ 音乐匹配、初始化登录并取消。不会发送短信或写入真实歌单。平台可能限流或要求额外验证。这项检查无法代替 Android 应用跳转、官网授权或鸿蒙真机测试。
+
 ## Windows x64
 
 示例使用 PowerShell、Visual Studio 2022 的 C++ 桌面工作负载、Qt 6.10.3 MSVC 2022 x64 和 Node.js 24。确保 Qt 已安装 Multimedia 和 ShaderTools。
@@ -52,7 +72,7 @@ ctest --test-dir build-win -C Release --output-on-failure --no-tests=error
 cmake --install build-win --config Release --prefix "$PWD/stage"
 ```
 
-安装阶段运行 Qt 部署工具。MSVC 构建使用 CMake 的 `InstallRequiredSystemLibraries` 将 Visual C++ 运行库部署到 `bin`。请检查 `bin/qt.conf`、`plugins/platforms/qwindows.dll`、`plugins/multimedia`、配套的 FFmpeg 库和 Visual C++ 运行库。使用 `stage/bin/qingyin.exe` 启动。在打包 Node.js 时，需要同时保存对应版本的许可，详见工作流。Windows 的 CTest 有四组，仅 Linux 官网组件相关的界面用例会跳过。MinGW 构建须使用与目标 Qt 匹配的编译器运行库。
+安装阶段运行 Qt 部署工具。MSVC 构建使用 CMake 的 `InstallRequiredSystemLibraries` 将 Visual C++ 运行库部署到 `bin`。请检查 `bin/qt.conf`、`plugins/platforms/qwindows.dll`、`plugins/multimedia`、配套的 FFmpeg 库和 Visual C++ 运行库。使用 `stage/bin/qingyin.exe` 启动。在打包 Node.js 时，需要同时保存对应版本的许可，详见工作流。Windows 的 CTest 有五组，仅 Linux 官网组件相关的界面用例会跳过。MinGW 构建须使用与目标 Qt 匹配的编译器运行库。
 
 Windows 工作流还会解压最终的 ZIP，在独立步骤中使用包内的 Qt、Node.js 和服务脚本检查本地播放、音源和 Spotify 回环授权。测试程序、Qt Test 和离屏插件只加到临时验证目录。授权测试拦截浏览器打开动作，由本机回送拒绝结果，全程不使用真实账号。
 
@@ -73,9 +93,11 @@ qt="$HOME/Qt/6.10.3"
 abi=arm64-v8a
 kit=android_arm64_v8a
 build="build-android-$abi"
+bash ci/android-tls.sh "$abi"
 "$qt/$kit/bin/qt-cmake" -S . -B "$build" -G Ninja \
   -DQT_HOST_PATH="$qt/gcc_64" -DANDROID_SDK_ROOT="$ANDROID_SDK_ROOT" \
   -DANDROID_NDK_ROOT="$ANDROID_NDK_ROOT" -DANDROID_ABI="$abi" \
+  -DQINGYIN_NODE_EXECUTABLE="$(command -v node)" \
   -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
 cmake --build "$build" --target apk --parallel 4
 python3 tests/mobile.py --abi "$abi" "$build/android-build/qingyin.apk"
@@ -88,7 +110,7 @@ python3 tests/mobile.py --abi "$abi" "$build/android-build/qingyin.apk"
 安装请到 [Releases](https://github.com/12userzhou/qingyin/releases/latest) 下载签名版 APK。轻音的 Android 包名为 `org.qingyin.player`，正式版签名证书的 SHA-256 指纹为 `091b2e437a9719ae18b71a443e6d88c4d90e3d3a29d9a4c94e1d642e887b5623`。可用以下命令核对下载的 APK，替换文件名即可。
 
 ```bash
-python3 tests/mobile.py --abi arm64-v8a --signer-sha256 091b2e437a9719ae18b71a443e6d88c4d90e3d3a29d9a4c94e1d642e887b5623 qingyin-1.0.0-android-arm64.apk
+python3 tests/mobile.py --abi arm64-v8a --signer-sha256 091b2e437a9719ae18b71a443e6d88c4d90e3d3a29d9a4c94e1d642e887b5623 qingyin-1.1.0-android-arm64.apk
 ```
 
 验证其他架构时同步调整 `--abi` 和文件名。发布者应先核对构建提交和制品摘要，再运行未签名包检查。测试会检查 ZIP 对齐和所有原生库的 ELF 加载段。打包时保留 Qt 自带的 `libavformat.so`，以避免 NDK 27 的二次剥离破坏段对齐。使用受控环境中的发布密钥签名，密码由工具交互读取。
@@ -118,12 +140,12 @@ bash ci/build-harmony.sh
 python3 tests/mobile.py build-harmony/qingyin-arm64-unsigned.hap
 ```
 
-第一个脚本按 SHA-256 校验源归档，构建 Qt、Svg、ShaderTools、多媒体和必要的字体依赖。已有对应目标 Qt 时可跳过，调整 `QT_OHOS`。第二个脚本调用 `harmonydeployqt`、`ohpm` 和 `hvigorw`，生成 `build-harmony/qingyin-arm64-unsigned.hap`。首次构建需要下载依赖。CI 通过 SDL 项目提供的镜像下载命令行工具并核对校验值。本机构建可使用自己的 DevEco 命令行工具。目标手机、平板或二合一设备需与生成包标注的 API 版本兼容。
+第一个脚本按 SHA-256 校验源归档，构建 OpenSSL、Qt、Svg、ShaderTools、多媒体和必要的字体依赖。已有对应目标 Qt 时可跳过，调整 `QT_OHOS`。第二个脚本调用 `harmonydeployqt`、`ohpm` 和 `hvigorw`，生成 `build-harmony/qingyin-arm64-unsigned.hap`。首次构建需要下载依赖。CI 通过 SDL 项目提供的镜像下载命令行工具并核对校验值。本机构建可使用自己的 DevEco 命令行工具。目标手机、平板或二合一设备需与生成包标注的 API 版本兼容。
 
 Actions 只缓存鸿蒙的目标 Qt、编译依赖和许可归档。Qt 或 SDK 版本、依赖构建脚本、许可收集脚本和项目许可声明的变化会使缓存失效。每次运行都重新构建并检查轻音 HAP。缓存中没有设备签名、SDK、应用成品或用户配置。
 
 ## 制品核验与设备测试
 
-`tests/mobile.py` 对实际发布包检查 ZIP 完整性、应用标识、入口、ELF 架构、多媒体插件和合并后的权限清单。AndroidX 自用的签名保护权限允许存在。移动本地版不要求网络、麦克风、相机或共享存储读写权限。按工作流调用 `ci/notices.py` 可打包目标 Qt 对应的声明和清单。签名、商店发布和真机测试独立完成，签名材料始终留在发布方控制的环境中。
+`tests/mobile.py` 对实际发布包检查 ZIP 完整性、应用标识、入口、ELF 架构、多媒体插件和合并后的权限清单。AndroidX 自用的签名保护权限允许存在。移动版要求网络权限。文件通过系统选择器授权，不申请广泛的存储、麦克风或相机权限。按工作流先运行 `ci/notices.py` 生成对应 Qt 的声明，再用 `ci/mobile-notices.py` 追加 OpenSSL、QuickJS-NG、证书来源和实际打包的服务依赖许可。签名、商店发布和真机测试独立完成，签名材料始终留在发布方控制的环境中。
 
-手工检查时仅需自制静音 WAV 和几行自写时间标签。用系统文件选择器选择音频，检查进度，点底部曲名打开歌词，选择 LRC，暂停并点另一行核对定位，再旋转屏幕、打开队列和逐级返回。验证暂停状态、选中曲目和位置保持一致。使用真实账号时只在本人设备和官方页面完成授权，不要将验证材料或完整地址放入日志、截图、工单或仓库。
+手工检查本地播放时，用系统文件选择器选择自制静音 WAV，检查进度，从“更多 → 选择本地歌词…”选择自写 LRC，点底部曲名打开歌词，暂停并点另一行核对定位，再旋转屏幕、打开队列和逐级返回。验证暂停状态、选中曲目和位置保持一致。使用真实账号时只在本人设备和官方页面完成授权，不要将验证材料或完整地址放入日志、截图、工单或仓库。

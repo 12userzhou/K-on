@@ -11,6 +11,14 @@ void reject(const QDBusMessage &message,QDBusError::ErrorType code,const QString
     QDBusConnection::sessionBus().send(message.createErrorReply(code,reason));
 }
 }
+bool PlayerBus::raiseExisting() {
+    auto bus=QDBusConnection::sessionBus();
+    if(!bus.isConnected()) return false;
+    auto request=QDBusMessage::createMethodCall("org.mpris.MediaPlayer2.qingyin",path,
+                                               "org.mpris.MediaPlayer2","Raise");
+    request.setAutoStartService(false);
+    return bus.call(request,QDBus::Block,1200).type()==QDBusMessage::ReplyMessage;
+}
 PlayerBus::PlayerBus(Window *p) {
     QDBusConnection bus=QDBusConnection::sessionBus();
     if(!bus.isConnected()) return;

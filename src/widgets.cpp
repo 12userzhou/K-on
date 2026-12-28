@@ -6,6 +6,42 @@
 #include <QSvgRenderer>
 #include <QStyleHints>
 #include <QCache>
+#include <QDialog>
+#include <QVBoxLayout>
+#ifdef QINGYIN_EMBEDDED
+#include <QScroller>
+#include <QScreen>
+#include <QScrollArea>
+#endif
+
+QVBoxLayout *dialogBody(QDialog *dialog,QSize preferred) {
+#ifdef QINGYIN_EMBEDDED
+    auto *frame=new QVBoxLayout(dialog);
+    frame->setContentsMargins(0,0,0,0);
+    auto *scroll=new QScrollArea;
+    scroll->setFrameShape(QFrame::NoFrame);
+    scroll->setWidgetResizable(true);
+    auto *body=new QWidget;
+    body->setObjectName("dialogBody");
+    scroll->setWidget(body);
+    frame->addWidget(scroll);
+    QScroller::grabGesture(scroll->viewport(),QScroller::TouchGesture);
+    const auto fit=[dialog,preferred] {
+        auto available=dialog->screen()->availableGeometry().size();
+        if(dialog->parentWidget()) available=available.boundedTo(dialog->parentWidget()->size());
+        dialog->resize(preferred.boundedTo(available));
+    };
+    QObject::connect(dialog->screen(),&QScreen::availableGeometryChanged,dialog,fit,Qt::QueuedConnection);
+    fit();
+    auto *layout=new QVBoxLayout(body);
+    layout->setSizeConstraint(QLayout::SetMinimumSize);
+    layout->setContentsMargins(12,14,12,12);
+    return layout;
+#else
+    Q_UNUSED(preferred)
+    return new QVBoxLayout(dialog);
+#endif
+}
 
 Colors colors() {
     const bool dark=qApp->styleHints()->colorScheme()==Qt::ColorScheme::Dark ||
@@ -20,7 +56,7 @@ Colors colors() {
 QString styleSheet(const Colors &c) {
     return QString(R"(
         QWidget { color: @text; font-size: 14px; }
-        QWidget#root, QDialog { background: @bg; }
+        QWidget#root, QDialog, QWidget#dialogBody, QScrollArea { background: @bg; }
         QLabel { background: transparent; }
         QLabel#brand { font-size: 19px; font-weight: 700; }
         QLabel#heading { font-size: 17px; font-weight: 650; }
@@ -62,6 +98,13 @@ QString styleSheet(const Colors &c) {
         QLineEdit { background:@panel; border:1px solid @line; border-radius:9px;
                     padding:0 9px; min-height:36px; selection-background-color:@active; }
         QLineEdit:focus {border:1px solid @accent; background:@bg;}
+        QPlainTextEdit {background:@panel; border:1px solid @line; border-radius:9px;
+                        selection-background-color:@active; padding:6px;}
+        QPlainTextEdit:focus {border-color:@accent; background:@bg;}
+        QProgressBar {background:@line; border:none; border-radius:2px;}
+        QProgressBar::chunk {background:@accent; border-radius:2px;}
+        QListWidget#importPreview::item {padding:6px 4px; border-radius:5px;}
+        QListWidget#importPreview::item:selected {background:@selected; color:@accent;}
         QListWidget {background:@bg; border:none; outline:0; }
         QListWidget#lyricLines {font-size:16px;}
         QListWidget#lyricLines::item {padding:7px 0; border-radius:7px;}
@@ -151,7 +194,9 @@ QString siteOf(const QString &id) {
     return {};
 }
 bool webLoginAvailable(const QString &id) {
-#ifdef QINGYIN_WEB_LOGIN
+#ifdef Q_OS_ANDROID
+    return id=="bili" || id=="wy" || id=="tx" || id=="mg";
+#elif defined(QINGYIN_WEB_LOGIN)
     if(id=="bili" || id=="wy" || id=="tx" || id=="mg" || id=="kw")
         return QFileInfo(QCoreApplication::applicationDirPath()+"/qingyin-login").isExecutable();
 #else
@@ -169,7 +214,10 @@ QString stamp(qint64 ms) {
     return QString("%1:%2").arg(seconds/60).arg(seconds%60,2,10,QChar('0'));
 }
 QString infoOf(const Obj &v) {
-    if (v["kind"]=="playlist") return v["count"].toInt()>0 ? QString("%1 首").arg(v["count"].toInt()) : QString("歌单");
+    if (v["kind"]=="playlist") {
+        const auto tag=v.contains("saved")?nameOf(v["provider"].toString())+" · 本机 · ":QString();
+        return tag+(v["count"].toInt()>0 ? QString("%1 首").arg(v["count"].toInt()) : QString("歌单"));
+    }
     QStringList parts;
     for(const auto &field : {"artist","album"}) {
         const auto val=v[field].toString();

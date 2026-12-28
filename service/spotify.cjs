@@ -81,11 +81,11 @@ async function json(fetcher,url,options) {
 }
 
 // Register the loopback URI without a port. The OS assigns one per grant.
-async function signIn(q,send,{fetcher=fetch,timeout=300000,port=0}={}) {
+async function signIn(q,send,{fetcher=fetch,timeout=300000,port=0,grant=waitForGrant}={}) {
   if(q.op!=='spotify-login' || q.provider!=='spotify' || typeof q.clientId!=='string' ||
       !/^[a-z0-9]{32}$/i.test(q.clientId) || Object.keys(q).some(k=>!['clientId','op','provider'].includes(k)))
     throw fail('invalid');
-  const {code,redirect,verifier}=await waitForGrant(q.clientId,send,timeout,port);
+  const {code,redirect,verifier}=await grant(q.clientId,send,timeout,port);
   try {
     const token=await json(fetcher,accounts+'/api/token',{
       method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},

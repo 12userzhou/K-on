@@ -9,6 +9,7 @@ class PlayerBus final:public QObject {
     Q_OBJECT
 public:
     explicit PlayerBus(Window *player);
+    static bool raiseExisting();
     ~PlayerBus() override;
 private:
     QString name;
@@ -34,7 +35,7 @@ public:
     QStringList mimeTypes() const;
 public slots:
     void Raise(){w->raisePlayer();}
-    void Quit(){w->close();}
+    void Quit(){w->quitPlayer();}
 };
 
 class Transport final:public QDBusAbstractAdaptor {

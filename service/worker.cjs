@@ -24,7 +24,7 @@ async function main() {
       'lx-invalid','lx-unsupported','lx-failed','lx-network',
       'spotify-denied','spotify-grant','spotify-bind','spotify-expired','spotify-forbidden',
       'phone-invalid','sms-invalid','rate-limited','multi-account','sms-failed','sms-limit','login-declined',
-      'unavailable','preview','refused','verify','invalid-response'].includes(e?.code) ? e.code : 'internal';
+      'playlist-input','unavailable','preview','refused','verify','invalid-response'].includes(e?.code) ? e.code : 'internal';
     const result={ok:false,code,number:code==='refused' && /^\d{1,10}$/.test(e.message) ? e.message : ''};
     if(code==='multi-account' && Array.isArray(e.choices)) result.choices=e.choices;
     finish(result);

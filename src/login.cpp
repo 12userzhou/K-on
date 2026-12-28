@@ -1,4 +1,5 @@
 #include "window.hpp"
+#include "appconfirmation.hpp"
 #include <QButtonGroup>
 #include <QCheckBox>
 #include <QDesktopServices>
@@ -28,6 +29,18 @@ QList<Method> methodsFor(const QString &p) {
         else if(p=="tx") methods.append(Method{"web","QQ 账号",{}});
         else if(p=="wy") methods.append(Method{"web","QQ / 微信",{}});
     }
+#ifdef QINGYIN_EMBEDDED
+    methods.removeIf([](const Method &m){return m.id=="mobile";});
+#ifdef Q_OS_ANDROID
+    for(auto &m:methods) {
+        if(m.id=="qr") m.label="App 确认或扫码";
+        if(m.id=="qq") m.label="QQ 扫码";
+        if(m.id=="wx") m.label="微信扫码";
+        if(p=="tx" && m.id=="web") m.label="官网 · QQ / 微信";
+        if(p=="bili" && m.web()) m.label="官网 · "+m.label;
+    }
+#endif
+#endif
     return methods;
 }
 
@@ -75,10 +88,12 @@ void Window::login(QString p,std::function<void()> after) {
     dialog->setAttribute(Qt::WA_DeleteOnClose);
     dialog->setWindowTitle(nameOf(p)+" · 登录");
     dialog->setWindowModality(Qt::WindowModal);
-    dialog->setFixedWidth(methods.size()>3?454:398);
-    auto *lay=new QVBoxLayout(dialog);
+    auto *lay=dialogBody(dialog,{424,533});
     lay->setSpacing(10);
+#ifndef QINGYIN_EMBEDDED
+    dialog->setFixedWidth(methods.size()>3?454:398);
     lay->setContentsMargins(24,22,24,18);
+#endif
     lay->addWidget(message(p=="kg"?"酷狗音乐概念版":nameOf(p),"hero"));
 
     auto *tabs=new QFrame;
@@ -88,7 +103,12 @@ void Window::login(QString p,std::function<void()> after) {
     tabLayout->setSpacing(3);
     auto *group=new QButtonGroup(dialog);
     const bool kugou=p=="kg" || p=="kugou";
-    const auto saved=settings.value(p+"/method",kugou?"sms":"qr").toString();
+    QString defaultMethod=kugou?"sms":"qr";
+#ifdef QINGYIN_EMBEDDED
+    if(p=="wy") defaultMethod="sms";
+    if(webLoginAvailable(p) && (p=="bili" || p=="tx")) defaultMethod=p=="bili"?"web-sms":"web";
+#endif
+    const auto saved=settings.value(p+"/method",defaultMethod).toString();
     int initial=0;
     for(int i=0;i<methods.size();++i) {
         auto *b=action(methods[i].label,"tab");
@@ -98,8 +118,21 @@ void Window::login(QString p,std::function<void()> after) {
         group->addButton(b,i);
         if(methods[i].id==saved || (saved=="web" && methods[i].id=="web-sms")) initial=i;
     }
+#ifdef QINGYIN_EMBEDDED
+    tabs->setParent(dialog);
+    tabs->hide();
+    auto *picker=new QComboBox;
+    picker->setView(new QListView);
+    picker->setAccessibleName("登录方式");
+    for(const auto &method:methods) picker->addItem(method.label,method.id);
+    picker->setCurrentIndex(initial);
+    picker->setVisible(methods.size()>1);
+    lay->addWidget(picker);
+    connect(picker,&QComboBox::currentIndexChanged,dialog,[group](int n){if(auto *b=group->button(n)) b->setChecked(true);});
+#else
     tabs->setVisible(methods.size()>1);
     lay->addWidget(tabs);
+#endif
 
     auto *pages=new QStackedWidget;
     auto *qrPage=new QWidget;
@@ -108,7 +141,17 @@ void Window::login(QString p,std::function<void()> after) {
     auto *pic=message();
     pic->setFixedSize(236,236);
     pic->setStyleSheet("background:#ffffff;color:#31534c;border-radius:10px;");
+    auto *openApp=action("打开"+nameOf(p)+"确认","primary");
+    auto *showCode=action("改用扫码","soft");
+    auto *instructions=message();
+    for(auto *b:{openApp,showCode}) b->hide();
+    instructions->hide();
+    qrLayout->addStretch();
+    qrLayout->addWidget(instructions);
+    qrLayout->addWidget(openApp,0,Qt::AlignHCenter);
     qrLayout->addWidget(pic,0,Qt::AlignHCenter);
+    qrLayout->addWidget(showCode,0,Qt::AlignHCenter);
+    qrLayout->addStretch();
     pages->addWidget(qrPage);
 
     auto *smsPage=new QWidget;
@@ -179,12 +222,36 @@ void Window::login(QString p,std::function<void()> after) {
     official->setToolTip(p=="mg"?"在独立窗口使用咪咕，账号仅在官网生效":"在系统浏览器使用平台提供的其他登录方式，网页登录仅在官网生效");
     auto *retry=action("刷新二维码","soft");
     auto *cancel=action("取消");
+#ifdef QINGYIN_EMBEDDED
+    official->setText("官网 ↗");
+    retry->setText("刷新");
+    retry->setMinimumHeight(36);
+    cancel->setMinimumHeight(36);
+    hint->setText(p=="bd"?"波点播放需中国大陆网络。":"请核对账号及设备提示后再授权。");
+#endif
     actions->addWidget(official);
     actions->addStretch();
     actions->addWidget(retry);
     actions->addWidget(cancel);
     lay->addLayout(actions);
     connect(cancel,&QPushButton::clicked,dialog,&QDialog::reject);
+    auto confirmation=std::make_shared<AppConfirmation>();
+    auto resetApp=[confirmation,openApp,showCode,pic,instructions]{
+        *confirmation={};
+        openApp->hide();showCode->hide();instructions->hide();
+        pic->clear();pic->show();
+    };
+    connect(showCode,&QPushButton::clicked,dialog,[=]{
+        pic->setVisible(pic->isHidden());
+        openApp->setVisible(pic->isHidden());
+        instructions->setVisible(pic->isHidden());
+        showCode->setText(pic->isHidden()?"改用扫码":"改用本机 App");
+        state->setText(pic->isHidden()?"在本机确认后返回轻音。":"请用另一台设备上的"+nameOf(p)+"扫码。");
+    });
+    connect(openApp,&QPushButton::clicked,dialog,[=]{
+        state->setText(confirmation->open()?"请在"+nameOf(p)+"确认后返回。未出现确认页可改用扫码。":
+            "无法打开对应 App。请检查是否已安装兼容版本，或切换登录方式。");
+    });
     connect(official,&QPushButton::clicked,dialog,[this,p,dialog]{
         dialog->reject();
         if(p=="mg") {openSite(p);return;}
@@ -268,11 +335,13 @@ void Window::login(QString p,std::function<void()> after) {
         });
     });
     auto request=[this,p,dialog,pic,state,phone,code,submit,send,retry,group,
-                  methods,updateSms,accept,accountsBox,manualId,clearChoice](bool sending){
+                  methods,updateSms,accept,accountsBox,manualId,clearChoice,confirmation,
+                  resetApp,openApp,showCode,instructions](bool sending){
         const auto method=methods.at(group->checkedId());
         const bool sms=method.id=="sms";
         if(method.web() || (sending && !sms) || (sms && (loginJob || !(sending?send:submit)->isEnabled()))) return;
         bridge.abort(loginJob);
+        resetApp();
         auto params=args(p,sending?"sms-send":"login");
         params["loginMethod"]=method.id;
         if(sms) {
@@ -294,7 +363,8 @@ void Window::login(QString p,std::function<void()> after) {
             retry->setEnabled(false);
         }
         loginJob=bridge.request(params,[this,p,pic,state,retry,dialog,accept,
-                code,sending,sms,method,updateSms,accountsBox,manualId,clearChoice](const Obj &r){
+                code,sending,sms,method,updateSms,accountsBox,manualId,clearChoice,
+                confirmation,resetApp,openApp,showCode,instructions](const Obj &r){
             if(loginDialog!=dialog) return;
             if(r["event"]=="qr") {
                 QPixmap qr;
@@ -305,11 +375,23 @@ void Window::login(QString p,std::function<void()> after) {
                 if(!qr.loadFromData(bytes,format)) {
                     bridge.abort(loginJob);pic->setText("二维码无效");
                 } else pic->setPixmap(qr.scaled(220,220,Qt::KeepAspectRatio,Qt::FastTransformation));
+#ifdef Q_OS_ANDROID
+                if(loginJob) *confirmation=AppConfirmation::parse(p,r["confirmation"].toString());
+                if(!confirmation->package.isEmpty()) {
+                    pic->hide();openApp->show();showCode->show();
+                    showCode->setText("改用扫码");
+                    instructions->setText(p=="bd"?"在波点音乐里用微信、QQ 或已有账号登录，再确认本次请求。":
+                        "在已登录的"+nameOf(p)+"里核对并确认本次请求。");
+                    instructions->show();
+                    state->setText("确认后请返回轻音。未出现确认页可改用扫码。");
+                }
+#endif
                 retry->setEnabled(true);
                 return;
             }
-            if(r["event"]=="scanned") {state->setText("已扫码，请在手机上确认登录。");return;}
+            if(r["event"]=="scanned") {state->setText("请在手机上确认登录。");return;}
             loginJob=nullptr;
+            resetApp();
             if(sms && (r["code"]=="rate-limited" || r["code"]=="sms-limit"))
                 smsCooldown.insert(p,QDeadlineTimer(60000));
             if(sending) {
@@ -352,8 +434,9 @@ void Window::login(QString p,std::function<void()> after) {
         updateSms();
     };
     auto chooseMethod=[this,p,methods,pages,hint,retry,state,phone,code,tick,request,updateSms,launch,official,
-                       clearChoice,webTitle,webSteps](int index){
+                       clearChoice,webTitle,webSteps,resetApp](int index){
         bridge.abort(loginJob);
+        resetApp();
         const auto method=methods.at(index);
         const bool sms=method.id=="sms";
         const bool web=method.web();
@@ -376,7 +459,12 @@ void Window::login(QString p,std::function<void()> after) {
             } else if(p=="wy") steps="请阅读网易云的登录协议，自行选择 QQ、微信或其他方式。";
             else if(p=="tx") steps="在 QQ 音乐登录框点「账密登录」，也可以切换到微信。";
             else steps="在咪咕官网登录框选择短信、密码或 SIM 登录。";
+#ifdef Q_OS_ANDROID
+            if(p=="tx") steps="在 QQ 音乐官网选择登录方式。可用方式由官网提供。";
+            webSteps->setText(steps+"如官网允许跳转，可用本机应用确认。完成后点「授权轻音」。");
+#else
             webSteps->setText(steps+"完成后，点窗口右上角「授权轻音使用本次登录」。");
+#endif
             launch->setText("打开"+(p=="bili"?method.label:QString("官网登录"))+"窗口");
             state->setText("登录窗口将在 5 分钟后关闭。授权后轻音会验证账号。");
             launch->setFocus();

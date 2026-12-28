@@ -1,7 +1,7 @@
 'use strict';
-const { createRequire } = require('node:module');
 const { setTimeout: sleep } = require('node:timers/promises');
 const { Failure, limit, quality, text, kgList, kgSong, kgPlaylist, kgAudio, bdSong, bdPlaylists, page, mediaUrl } = require('./catalog.cjs');
+const transfer=require('./playlist.cjs');
 
 function parameters(q) {
   const offset = Number(q.offset || 0);
@@ -10,10 +10,10 @@ function parameters(q) {
 }
 
 // One process owns one login dialogue, including cancellation and expiry.
-async function poll(image, send, check, wait = sleep) {
+async function poll(image, send, check, wait = sleep, confirmation) {
   if (typeof image!=='string' || !/^data:image\/(?:png|jpeg|gif);base64,/.test(image) ||
       image.length > 300000) throw new Failure('invalid');
-  send({event:'qr',image});
+  send({event:'qr',image,...(confirmation?{confirmation}:{})});
   const expires = Date.now() + 150000;
   let scanned = false;
   while (Date.now() < expires) {
@@ -29,7 +29,7 @@ async function poll(image, send, check, wait = sleep) {
   throw new Failure('expired');
 }
 
-async function bodian(q, send, makeApi, wait) {
+async function bodian(q, send, makeApi, wait, appLogin) {
   const sessions = {
     value:q.auth?.session ?? null, revision:0, get() {return this.value;},
     set(value) {this.value=value; this.revision++;}, clear() {this.set(null);}
@@ -43,11 +43,16 @@ async function bodian(q, send, makeApi, wait) {
   }
   const p = parameters(q);
   switch (q.op) {
+    case 'playlist-add':
+      await request('playlist_tracks_add',{id:q.destination.id,trackIds:q.songs.map(s=>s.id).join(',')});
+      return {accepted:q.songs.length};
     case 'login': {
       const {key} = await request('login_qr_key');
       try {
         const {imageUrl} = await request('login_qr_create',{key});
-        await poll(imageUrl,send, async () => (await request('login_qr_check',{key})).state,wait);
+        const url=appLogin?'https://bodian-oia.kuwo.cn/bodian/download.html?'+
+          new URLSearchParams({pageName:'login_pc',pt:'3',id:key}):null;
+        await poll(imageUrl,send, async () => (await request('login_qr_check',{key})).state,wait,url);
         const session = sessions.get();
         if (!session?.uid || !session.token) throw new Failure('invalid');
         return {auth:{session, name:text(session.user?.nickname) || '波点用户'}};
@@ -81,8 +86,7 @@ async function bodian(q, send, makeApi, wait) {
 
 function kgClient(lite=true,qqLogin=false) {
   process.env.platform=lite?'lite':'';
-  const fromSdk = createRequire(require.resolve('kugoumusicapi'));
-  const sdk = Object.create(require('kugoumusicapi'));
+  const {fromSdk,sdk}=require('./kg-bindings.cjs').bindings();
   // v1.6.3's captcha_sent passes {mid} to createRequest, which only reads
   // KUGOU_API_MID. Keep the original module and supply the expected key.
   const captcha=fromSdk('./module/captcha_sent');
@@ -169,7 +173,7 @@ function kgAccountChoice(data) {
   return failure;
 }
 
-async function kugou(q,send,client,wait) {
+async function kugou(q,send,client,wait,appLogin,request) {
   const lite=q.provider==='kg';
   const {sdk,mid}=client ?? kgClient(lite,q.op==='login' && q.loginMethod==='qq');
   const p=parameters(q);
@@ -246,7 +250,7 @@ async function kugou(q,send,client,wait) {
           return 'confirmed';
         }
         return ({1:'waiting',2:'scanned'})[data.status] || 'expired';
-      },wait);
+      },wait,appLogin?qr.url:null);
     }
     if (typeof account?.token!=='string' || !account.token || !/^[1-9]\d{0,18}$/.test(String(account.userid)))
       throw new Failure('invalid-response');
@@ -266,7 +270,22 @@ async function kugou(q,send,client,wait) {
     }
     return {auth:{name:text(account.nickname || account.nick_name) || '酷狗用户',session:c}};
   }
-  if (!c.token && q.op!=='search') throw new Failure('auth-required');
+  if (!c.token && q.op!=='search' && !(q.op==='tracks' && q.item.publicList)) throw new Failure('auth-required');
+  if (q.op==='playlist-create') {
+    const d=await call('playlist_add',{name:q.name,type:0,source:0,is_pri:1});
+    const id=String(d?.listid??d?.list_id??d?.info?.listid??d?.list?.listid);
+    if(!transfer.numeric(id)) throw new Failure('invalid-response');
+    return {destination:{provider:q.provider,id}};
+  }
+  if (q.op==='playlist-add') {
+    const rows=q.songs.map(s=>{
+      const name=[text(s.artist),text(s.title)].filter(Boolean).join(' - ').replace(/[,|]/g,' ');
+      return [name,s.id,s.albumId||0,s.audioId||0].join('|');
+    });
+    const d=await call('playlist_tracks_add',{listid:q.destination.id,data:rows.join(',')});
+    if(!d || d.fail_count>0 || d.fail_list?.length) throw new Failure('unavailable');
+    return {accepted:rows.length};
+  }
   const paging={page:Math.floor(p.offset/limit)+1,pagesize:limit};
   if (q.op==='audio') {
     const s=q.item;
@@ -290,18 +309,30 @@ async function kugou(q,send,client,wait) {
   if (q.op==='search') data=await call('search',{type:'song',keywords:q.query,...paging});
   else if (q.op==='library') data=await call('user_playlist',paging);
   else if (q.op==='tracks') {
-    if (q.item.gid) data=await call('playlist_track_all',{id:q.item.gid,...paging});
+    if(q.item.special && q.item.publicList) {
+      const {read}=require('./platforms.cjs');
+      const r=await (request??read)('https://mobilecdn.kugou.com/api/v3/special/song',
+        {specialid:q.item.id,...paging},'https://www.kugou.com/');
+      if(!r.data?.data?.info) throw new Failure('unavailable');
+      data=r.data.data;
+    } else if (q.item.gid) data=await call('playlist_track_all',{id:q.item.gid,...paging});
     else if (q.item.lid) data=await call('playlist_track_all_new',{listid:q.item.lid,...paging});
     else throw new Failure('invalid');
   } else throw new Failure('invalid');
   const rows=kgList(data);
   const items=rows.map(q.op==='library' ? kgPlaylist : kgSong);
-  for (const item of items) if (item) item.provider=q.provider;
+  for (const [i,item] of items.entries()) if (item) {
+    item.provider=q.provider;
+    if(q.op==='library') item.owned=!!item.lid && (String(rows[i].list_create_userid)===String(c.userid)
+        || Number(rows[i].list_create_userid)===0 && Number(rows[i].type)===0);
+  }
   if (rows.length && !items.some(Boolean)) throw new Failure('invalid');
   return page(items,p.offset,data.total ?? data.total_count ?? data.totalCount,rows.length);
 }
 
 async function run(q,send,clients={}) {
+  if(q?.op==='playlist-input') return transfer.prepare(q,clients);
+  if(q?.op==='playlist-match') return transfer.match(q,request=>run(request,send,clients));
   if (q?.op==='lyrics') return require('./lyrics.cjs').lyrics(q,clients);
   if (q?.op==='lx-import') {
     if (q.provider!=='lx' || Object.keys(q).some(k=>!['op','provider','link'].includes(k)))
@@ -312,7 +343,8 @@ async function run(q,send,clients={}) {
   }
   if (!q || (!['lx-info','lx-audio'].includes(q.op) && !/^[a-f0-9]{32}$/.test(q.device)) ||
       (!['kg','kugou','bd','tx','wy','bili','mg','kw'].includes(q.provider) && !(q.provider==='lx' && q.op==='lx-info'))
-      || !['search','login','sms-send','web-auth','library','tracks','audio','lx-info','lx-audio'].includes(q.op)
+      || !['search','login','sms-send','web-auth','library','tracks','audio','lx-info','lx-audio',
+           'playlist-create','playlist-add'].includes(q.op)
       || (q.op==='audio' && !quality.includes(q.quality))
       || (['tracks','audio','lx-audio'].includes(q.op) && (!q.item?.id || q.item.provider!==q.provider))
       || (q.op==='search' && (typeof q.query!=='string' || !q.query.trim() || q.query.length > 180)))
@@ -328,7 +360,8 @@ async function run(q,send,clients={}) {
     }
     return require('./lx.cjs').run(q);
   }
-  q.offset=parameters(q).offset;
+  if(q.op==='playlist-create' || q.op==='playlist-add') transfer.checkWrite(q);
+  q={...q,offset:parameters(q).offset};
   if (q.accountId!=null && (q.op!=='login' || q.loginMethod!=='sms' || !['kg','kugou'].includes(q.provider)
       || typeof q.accountId!=='string' || !/^[1-9]\d{0,18}$/.test(q.accountId))) throw new Failure('invalid');
   if (q.op==='sms-send' || q.op==='login') {
@@ -342,7 +375,14 @@ async function run(q,send,clients={}) {
     } else if (q.loginMethod!=null && !(q.provider==='tx'
         ? ['qq','wx','mobile'] : ['kg','kugou'].includes(q.provider)?['qr','qq']:['qr']).includes(q.loginMethod)) throw new Failure('unsupported');
   }
-  const publicList=q.provider==='kw' && q.op==='tracks' && q.item?.publicList===true;
+  const publicList=q.op==='tracks' && q.item?.publicList===true;
+  if(publicList) {
+    if(q.auth || q.item.owned || q.item.lid || q.item.kind!=='playlist') throw new Failure('invalid');
+    if(['kg','kugou'].includes(q.provider) && !q.item.special) {
+      if(q.item.gid!==q.item.id || !/^collection_\d+(?:_\d+){2,5}$/.test(q.item.gid) ||
+          q.item.gid.length>96) throw new Failure('invalid');
+    } else if(!transfer.numeric(q.item.id)) throw new Failure('invalid');
+  }
   if (q.provider==='kw' && q.op!=='search' && !publicList) throw new Failure('unsupported');
   if (q.provider==='mg' && q.op==='login') throw new Failure('unsupported');
   if (q.op==='web-auth') {
@@ -353,10 +393,11 @@ async function run(q,send,clients={}) {
   }
   if (!publicList && !['login','sms-send','search'].includes(q.op) && !q.auth?.session) throw new Failure('auth-required');
   try {
-    if (q.provider==='bd') return await bodian(q,send,clients.bd,clients.wait);
-    if (q.provider==='kg' || q.provider==='kugou') return await kugou(q,send,clients.kg,clients.wait);
+    if (q.provider==='bd') return await bodian(q,send,clients.bd,clients.wait,clients.appLogin);
+    if (q.provider==='kg' || q.provider==='kugou')
+      return await kugou(q,send,clients.kg,clients.wait,clients.appLogin,clients.request);
     return await require('./platforms.cjs')[q.provider](q,{
-      ...clients, poll:(image,check)=>poll(image,send,check,clients.wait)
+      ...clients, poll:(image,check,url)=>poll(image,send,check,clients.wait,clients.appLogin?url:null)
     });
   } catch (e) {
     if (e instanceof Failure || e.code==='MODULE_NOT_FOUND') throw e;

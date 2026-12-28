@@ -68,10 +68,13 @@ def check_android(path, signer, abi):
             "application-debuggable" not in result, "Expected a launchable Android release for APIs 28 to 36")
     permissions = set(re.findall(r"^uses-permission[^:]*: name='([^']+)'", result, re.M))
     # AndroidX adds a signature-only receiver permission private to this app.
-    require(permissions <= {"org.qingyin.player.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"},
+    require(permissions - {"org.qingyin.player.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"} == {"android.permission.INTERNET"},
             f"Unexpected Android permissions: {permissions}")
-    return {f"lib{lib}_{abi}.so" for lib in ("qingyin", "Qt6Widgets", "Qt6Multimedia",
-                                            "plugins_platforms_qtforandroid", "plugins_multimedia_ffmpegmediaplugin")}
+    require("versionCode='2' versionName='1.1.0'" in result, "Unexpected Android version")
+    return {"libssl_3.so", "libcrypto_3.so"} | {
+        f"lib{lib}_{abi}.so" for lib in ("qingyin", "Qt6Widgets", "Qt6Multimedia", "Qt6Network",
+                                        "plugins_platforms_qtforandroid", "plugins_multimedia_ffmpegmediaplugin",
+                                        "plugins_tls_qopensslbackend")}
 
 
 def check_harmony(archive):
@@ -79,11 +82,14 @@ def check_harmony(archive):
     require(manifest["app"]["bundleName"] == "org.qingyin.player", "Unexpected HarmonyOS bundle")
     require(manifest["app"].get("debug") is False, "Expected a HarmonyOS release")
     module = manifest["module"]
-    require(not module.get("requestPermissions"), "Local player requested HarmonyOS permissions")
+    require(module.get("requestPermissions") == [{"name": "ohos.permission.INTERNET"}],
+            "Unexpected HarmonyOS permissions")
+    require(manifest["app"].get("versionCode") == 10100 and manifest["app"].get("versionName") == "1.1.0",
+            "Unexpected HarmonyOS version")
     require(module.get("mainElement") == "QAbility" and "ets/modules.abc" in archive.namelist(),
             "Missing HarmonyOS entry point")
     return {"libqingyin.so", "libqohos.so", "libQt6Widgets.so", "libQt6Multimedia.so",
-            "libentry.so", "libohosmediaplugin.so"}
+            "libentry.so", "libohosmediaplugin.so", "libQt6Network.so", "libqopensslbackend.so"}
 
 
 def check(path, signer=None, abi="arm64-v8a"):

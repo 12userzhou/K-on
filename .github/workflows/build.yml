@@ -63,7 +63,7 @@ jobs:
           cmake --install build --prefix "$PWD/stage"
           /usr/bin/python3 tests/desktop.py "$PWD/stage"
           tar -C stage -czf qingyin-linux-x64.tar.gz .
-      - name: Test the mobile layout on Linux
+      - name: Test the embedded mobile player and offline configuration on Linux
         if: runner.os == 'Linux'
         run: |
           qt="$RUNNER_TEMP/Qt/$QT_VERSION/gcc_64"
@@ -71,6 +71,11 @@ jobs:
             -DBUILD_TESTING=ON -DQINGYIN_LOCAL_ONLY=ON
           cmake --build build-local --parallel 3
           ctest --test-dir build-local --output-on-failure --no-tests=error
+          npm --prefix mobile ci --ignore-scripts --no-fund --no-audit
+          "$qt/bin/qt-cmake" -S . -B build-embedded -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DBUILD_TESTING=ON -DQINGYIN_EMBEDDED=ON -DQINGYIN_NODE_EXECUTABLE="$(command -v node)"
+          cmake --build build-embedded --parallel 3
+          ctest --test-dir build-embedded --output-on-failure --no-tests=error
       - name: Build, test and deploy Windows x64
         if: runner.os == 'Windows'
         shell: pwsh
@@ -131,7 +136,7 @@ jobs:
           $testExit = $LASTEXITCODE
           Get-Content local.txt
           if ($testExit) { exit $testExit }
-          .\gui_tests.exe startup spotifyLoopback bridgeAndSourceFiles lxChannel lxMultipleSources lxCatalogIdentity lxNarrowHeader onlineLyricsLifecycle -o window.txt
+          .\gui_tests.exe startup spotifyLoopback bridgeAndSourceFiles lxChannel lxMultipleSources lxCatalogIdentity lxNarrowHeader onlineLyricsLifecycle playlistLocal playlistTransfer -o window.txt
           $testExit = $LASTEXITCODE
           Get-Content window.txt
           if ($testExit) { exit $testExit }
@@ -162,11 +167,17 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: npm --prefix service ci --ignore-scripts --no-fund --no-audit
+      - run: npm --prefix mobile ci --ignore-scripts --no-fund --no-audit
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: '21'
-      - name: Build and verify unsigned local player
+      - name: Build and verify unsigned Android player
         env:
           ABI: ${{ matrix.abi }}
           QT_ANDROID: ${{ matrix.qt }}
@@ -181,14 +192,16 @@ jobs:
             --archives qtbase icu -m qtshadertools
           aqt install-qt all_os android "$QT_VERSION" "$QT_ANDROID" -O "$RUNNER_TEMP/Qt" \
             --archives qtbase qtsvg -m qtmultimedia qtshadertools
+          bash ci/android-tls.sh "$ABI"
           "$qt/$QT_ANDROID/bin/qt-cmake" -S . -B build-android -G Ninja \
             -DQT_HOST_PATH="$qt/gcc_64" -DANDROID_SDK_ROOT="$ANDROID_HOME" \
-            -DANDROID_NDK_ROOT="$ANDROID_NDK_ROOT" -DANDROID_ABI="$ABI" \
+            -DANDROID_NDK_ROOT="$ANDROID_NDK_ROOT" -DANDROID_ABI="$ABI" -DQINGYIN_NODE_EXECUTABLE="$(command -v node)" \
             -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
           cmake --build build-android --target apk --parallel 3
           python tests/mobile.py --abi "$ABI" build-android/android-build/qingyin.apk
           cp build-android/android-build/qingyin.apk "qingyin-$LABEL-unsigned.apk"
           python ci/notices.py "$qt/$QT_ANDROID" android-notices.zip
+          python ci/mobile-notices.py build-android android-notices.zip --openssl "build-android-tls/$ABI/OpenSSL-LICENSE.txt"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: qingyin-Android-${{ matrix.label }}-unsigned
@@ -210,6 +223,12 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: npm --prefix service ci --ignore-scripts --no-fund --no-audit
+      - run: npm --prefix mobile ci --ignore-scripts --no-fund --no-audit
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
@@ -246,11 +265,12 @@ jobs:
           export OHOS_SDK_ROOT="$DEVECO_TOOLS/sdk/default/openharmony"
           bash ci/qt-harmony.sh
           python ci/notices.py build-harmony-qt/Qt build-harmony-qt/harmonyos-notices.zip --harmony build-harmony-qt/src
-      - name: Build and verify unsigned HarmonyOS local player
+      - name: Build and verify unsigned HarmonyOS player
         run: |
           export QT_OHOS="$PWD/build-harmony-qt/Qt"
           bash ci/build-harmony.sh
           cp build-harmony-qt/harmonyos-notices.zip build-harmony/
+          python ci/mobile-notices.py build-harmony build-harmony/harmonyos-notices.zip
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: qingyin-HarmonyOS-arm64-unsigned

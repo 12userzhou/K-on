@@ -13,6 +13,9 @@
 #include <QFileDialog>
 #include <QMessageBox>
 #include <QJsonArray>
+#include <QJsonDocument>
+#include <QListWidget>
+#include <QPlainTextEdit>
 #include <QNetworkProxy>
 #include <QScrollBar>
 #include <QTcpSocket>
@@ -82,6 +85,29 @@ class GuiTests final : public QObject {
         w.bridge.workerPath=fixture;
         w.bridge.nodeProgram=testNode();
         w.show();
+    }
+    static QPushButton *button(QDialog *d,const QString &label) {
+        const auto buttons=d->findChildren<QPushButton *>();
+        for(auto *b:buttons) if(b->text()==label) return b;
+        return nullptr;
+    }
+    void previewTransfer(Window &w,QDialog *d) {
+        QVERIFY(d);
+        auto *input=d->findChild<QPlainTextEdit *>("importInput");
+        auto *target=d->findChild<QComboBox *>("importPlatform");
+        auto *start=d->findChild<QPushButton *>("primary");
+        auto *rows=d->findChild<QListWidget *>("importPreview");
+        QVERIFY(input && target && start && rows);
+        w.accounts["wy"]=Obj{{"session",Obj{{"valid",1}}}};
+        input->setPlainText("https://music.163.com/playlist?id=730");
+        target->setCurrentIndex(target->findData("tx"));
+        start->click();
+        QTRY_VERIFY_WITH_TIMEOUT(start->isEnabled(),12000);
+        QCOMPARE(start->text(),"下一步");
+        QCOMPARE(rows->count(),2);
+        QCOMPARE(rows->item(0)->checkState(),Qt::Checked);
+        QCOMPARE(rows->item(1)->checkState(),Qt::Unchecked);
+        QVERIFY(rows->item(1)->text().contains("请核对"));
     }
 private slots:
     void initTestCase() {
@@ -1288,6 +1314,128 @@ private slots:
         w.removeFromQueue(0);
         QVERIFY(!w.lyricJob && !w.nowPlaying->isEnabled() && !w.nowPlaying->isChecked());
         QVERIFY(!w.loginDialog && w.accounts.contains("wy"));
+    }
+    void playlistLocal() {
+        Window w;
+        simulate(w);
+        w.importButton->click();
+        QPointer<QDialog> d=w.findChild<QDialog *>("importDialog");
+        previewTransfer(w,d);
+        if(QTest::currentTestFailed()) return;
+        auto *rows=d->findChild<QListWidget *>("importPreview");
+        auto *candidate=d->findChild<QComboBox *>("importCandidate");
+        auto *start=d->findChild<QPushButton *>("primary");
+        auto *title=d->findChild<QLineEdit *>("importName");
+        QVERIFY(candidate && title);
+        rows->setCurrentRow(1);
+        QCOMPARE(candidate->count(),2);
+        candidate->activated(1);
+        QCOMPARE(rows->item(1)->checkState(),Qt::Checked);
+        screenshot(*d,"playlist-preview");
+        start->click();
+        QCOMPARE(title->text(),"原歌单");
+        QCOMPARE(start->text(),"保存到本机");
+        title->setText("   ");
+        QVERIFY(!start->isEnabled());
+        title->setText("本机测试");
+        start->click();
+        QTRY_VERIFY(d.isNull());
+        QCOMPARE(w.page.op,"imported");
+        QCOMPARE(w.page.rows.size(),2);
+        QCOMPARE(w.page.rows.last()["id"].toString(),"3");
+        QCOMPARE(w.page.provider,"tx");
+        QCOMPARE(w.source,"tx");
+        QCOMPARE(w.platforms->currentData().toString(),"tx");
+        QCOMPARE(w.settings.value("platform").toString(),"kg");
+        QCOMPARE(w.page.title,"本机测试");
+        const auto entry=w.page.item;
+        const auto id=entry["saved"].toString();
+        QCOMPARE(id.size(),32);
+        QFile file(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)+"/playlists/"+id+".json");
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        const auto bytes=file.readAll();
+        QVERIFY(!bytes.contains("private-") && !bytes.contains("://") && !bytes.contains("session"));
+        QCOMPARE(QJsonDocument::fromJson(bytes).object()["songs"].toArray().size(),2);
+#ifndef Q_OS_WIN
+        QVERIFY(!(file.permissions() & (QFile::ReadGroup|QFile::ReadOther)));
+#endif
+        file.close();
+        w.importPlaylist();
+        d=w.findChild<QDialog *>("importDialog");
+        QVERIFY(d);
+        auto *mode=d->findChild<QComboBox *>("importMode");
+        auto *target=d->findChild<QComboBox *>("importPlatform");
+        QVERIFY(mode && target);
+        QCOMPARE(mode->currentData().toString(),"current");
+        target->setCurrentIndex(target->findData("tx"));
+        d->findChild<QPushButton *>("primary")->click();
+        rows=d->findChild<QListWidget *>("importPreview");
+        QCOMPARE(rows->count(),2);
+        QCOMPARE(rows->item(1)->checkState(),Qt::Checked);
+        d->reject();
+        QTRY_VERIFY(d.isNull());
+        w.goBack();
+        QCOMPARE(w.page.op,"imports");
+        QCOMPARE(w.source,"kg");
+        QVERIFY(w.page.rows.contains(entry));
+        QVERIFY(file.remove());
+        w.openImported(entry);
+        QCOMPARE(w.page.op,"imports");
+    }
+    void playlistTransfer_data() {
+        QTest::addColumn<QString>("mode");
+        for(const auto *m:{"create","append","changed"}) QTest::newRow(m)<<QString::fromLatin1(m);
+    }
+    void playlistTransfer() {
+        QFETCH(QString,mode);
+        Window w;
+        simulate(w);
+        w.accounts["tx"]=Obj{{"name","模拟账号"},{"session",Obj{{"transfer",true}}}};
+        w.importPlaylist();
+        auto *d=w.findChild<QDialog *>("importDialog");
+        previewTransfer(w,d);
+        if(QTest::currentTestFailed()) return;
+        auto *rows=d->findChild<QListWidget *>("importPreview");
+        auto *start=d->findChild<QPushButton *>("primary");
+        auto *keywords=d->findChild<QLineEdit *>("importKeywords");
+        auto *save=d->findChild<QComboBox *>("importDestination");
+        auto *status=d->findChild<QLabel *>("importStatus");
+        QVERIFY(keywords && save && status && button(d,"重搜"));
+        rows->setCurrentRow(1);
+        keywords->setText("手动重搜");
+        button(d,"重搜")->click();
+        QTRY_VERIFY(start->isEnabled());
+        QCOMPARE(rows->item(1)->checkState(),Qt::Checked);
+        start->click();
+        QCOMPARE(save->currentData().toString(),"create");
+        QCOMPARE(start->text(),"确认新建并导入");
+        if(mode=="changed") {
+            w.accounts.remove("tx");
+            start->click();
+            QCOMPARE(save->currentData().toString(),"local");
+            QVERIFY(status->text().contains("登录状态已变化"));
+            d->reject();
+            return;
+        }
+        if(mode=="append") {
+            QVERIFY(button(d,"加载我的歌单…"));
+            button(d,"加载我的歌单…")->click();
+            QTRY_VERIFY(start->isEnabled());
+            QCOMPARE(save->currentData().toString(),"801");
+            QCOMPARE(save->findData("800"),-1);
+            QCOMPARE(start->text(),"确认追加");
+        }
+        screenshot(*d,"playlist-"+mode);
+        start->click();
+        QTRY_VERIFY_WITH_TIMEOUT(button(d,"完成"),12000);
+        if(mode=="append") {
+            QVERIFY2(status->text().contains("跳过已收录 1 首"),qPrintable(status->text()));
+            QVERIFY(status->text().contains("部分歌曲未确认"));
+        } else {
+            QVERIFY2(status->text().contains("回读确认 2 / 2"),qPrintable(status->text()));
+        }
+        screenshot(*d,"playlist-result-"+mode);
+        button(d,"完成")->click();
     }
     void errorMessages() {
         QVERIFY(Bridge::errorText({{"code","preview"}},"kg").contains("试听"));

@@ -107,13 +107,9 @@ LyricsPage::LyricsPage(QWidget *parent):QWidget(parent) {
     back->setIcon(glyph("back",c.second,16));
     back->setAccessibleName("返回列表");
     connect(back,&QPushButton::clicked,this,&LyricsPage::backRequested);
-    auto *open=new QPushButton("打开歌词…");
-    open->setToolTip("为当前歌曲选择本地 UTF-8 歌词文件");
-    connect(open,&QPushButton::clicked,this,&LyricsPage::fileRequested);
     caption=plain("muted");
     top->addWidget(back);
     top->addWidget(caption,1);
-    top->addWidget(open);
     layout->addLayout(top);
     body=new QBoxLayout(QBoxLayout::LeftToRight);
     body->setSpacing(14);
@@ -156,7 +152,7 @@ LyricsPage::LyricsPage(QWidget *parent):QWidget(parent) {
     right->addWidget(retry,0,Qt::AlignCenter);
     body->addLayout(right,3);
     layout->addLayout(body,1);
-    for(auto b:{back,open,retry}) b->setCursor(Qt::PointingHandCursor);
+    for(auto b:{back,retry}) b->setCursor(Qt::PointingHandCursor);
     message({});
 }
 

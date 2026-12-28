@@ -1,5 +1,8 @@
 #include "window.hpp"
 #include "lyrics.hpp"
+#ifdef QINGYIN_EMBEDDED
+#include "spotify.hpp"
+#endif
 #include <utility>
 #include <QApplication>
 #include <QCloseEvent>
@@ -65,8 +68,13 @@ Window::Window(QWidget *parent) : QWidget(parent)
     page.title="本地音乐";
     render(true);
 #else
+#ifdef QINGYIN_EMBEDDED
+    setMinimumSize(300,280);
+    resize(390,670);
+#else
     setMinimumSize(650,400);
     resize(settings.value("size",QSize(790,530)).toSize().expandedTo(minimumSize()));
+#endif
     source=settings.value("platform","kg").toString();
     if(!providerIds().contains(source)) source="kg";
     quality=settings.value("quality","high").toString();
@@ -82,11 +90,13 @@ Window::Window(QWidget *parent) : QWidget(parent)
 }
 Window::~Window() {
 #ifndef QINGYIN_LOCAL_ONLY
+#ifndef QINGYIN_EMBEDDED
     for(auto *site:siteWindows) {
         site->disconnect(this);
         site->closeWriteChannel();
         if(!site->waitForFinished(1400)) {site->kill();site->waitForFinished(800);}
     }
+#endif
     for(auto job:{&listJob,&playJob,&loginJob,&moreJob,&lyricJob}) bridge.abort(*job);
 #endif
     if(media) {media->disconnect(this);media->stop();}
@@ -124,14 +134,22 @@ void Window::setup() {
     platforms->setView(new QListView);
     for(const auto &p:providerIds()) platforms->addItem(nameOf(p),p);
     connect(platforms,&QComboBox::activated,this,[this](int i){choose(platforms->itemData(i).toString());});
+#ifdef QINGYIN_EMBEDDED
+    platforms->setMinimumWidth(122);
+    platforms->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);
+    top->addWidget(platforms,1);
+#else
     top->addWidget(platforms);
+#endif
     search=new QLineEdit;search->setMaxLength(180);search->setClearButtonEnabled(true);
     search->setPlaceholderText("搜索歌曲或歌手"); search->setAccessibleName("搜索歌曲或歌手");
     search->setMinimumWidth(140);
     auto searchAction=search->addAction(glyph("search",c.muted,18),QLineEdit::LeadingPosition);
     connect(searchAction,&QAction::triggered,this,&Window::runSearch);
     connect(search,&QLineEdit::returnPressed,this,&Window::runSearch);
+#ifndef QINGYIN_EMBEDDED
     top->addWidget(search,1);
+#endif
     loginButton=button("登录","soft");loginButton->setFixedHeight(34);
     loginButton->setIcon(glyph("user",c.accent,16));loginButton->setMaximumWidth(121);
     connect(loginButton,&QPushButton::clicked,this,&Window::accountMenu);
@@ -140,7 +158,14 @@ void Window::setup() {
     updateSourceButton();
     connect(menuButton,&QPushButton::clicked,this,[this]{
         QMenu menu(this);
+        menu.addAction(glyph("list",colors().accent,17),"导入歌单…",[this]{importPlaylist();});
+        menu.addAction("已导入的本机歌单",this,&Window::showImported);
+        if(!queueView && page.op=="imported")
+            menu.addAction("删除此本机歌单…",[this]{removeImported(page.item);});
+        menu.addSeparator();
         menu.addAction(glyph("folder",colors().second,17),"选择本地音频…\tCtrl+O",this,&Window::openDialog);
+        menu.addAction("选择本地歌词…",this,&Window::chooseLyrics)->setEnabled(!now().isEmpty());
+#ifndef QINGYIN_EMBEDDED
         menu.addAction("用文件管理器打开音乐文件夹",[this]{
             auto dir=QStandardPaths::writableLocation(QStandardPaths::MusicLocation);
             if(!QFileInfo(dir).isDir()) dir=QDir::homePath();
@@ -148,30 +173,65 @@ void Window::setup() {
                 showNotice("无法打开文件管理器。请将本地音乐拖入轻音。");
             else showNotice("从文件管理器把音乐文件拖入轻音即可播放。",4500);
         });
+#endif
         menu.addAction("LX Music 音源…",this,&Window::sourceDialog);
         menu.addAction("Spotify 登录…",[this]{
+#ifdef QINGYIN_EMBEDDED
+            auto *dialog=new SpotifyLogin(this);
+            dialog->setAttribute(Qt::WA_DeleteOnClose);
+            dialog->open();
+#else
             auto program=QCoreApplication::applicationDirPath()+"/qingyin-spotify";
 #ifdef Q_OS_WIN
             program+=".exe";
 #endif
             if(!QProcess::startDetached(program,{})) showNotice("无法启动 Spotify 登录窗口，请检查安装文件。");
+#endif
         });
         menu.addSeparator();
+#ifndef QINGYIN_EMBEDDED
         if((source=="kw" || source=="mg") && webLoginAvailable(source))
             menu.addAction("在独立窗口登录和使用官网",[this]{openSite(source);});
+#endif
         menu.addAction("打开"+nameOf(source)+"官网",[this]{QDesktopServices::openUrl(QUrl(siteOf(source)));});
+#ifdef QINGYIN_DESKTOP
+        addExitActions(menu);
+#endif
         menu.exec(menuButton->mapToGlobal(QPoint(menuButton->width()-menu.sizeHint().width(),menuButton->height()+3)));
     });
     top->addWidget(menuButton);
 #endif
-    contents->addLayout(top);contents->addWidget(divider());
+#ifdef QINGYIN_EMBEDDED
+    headerRows=new QBoxLayout(QBoxLayout::TopToBottom);
+    headerRows->setSpacing(0);
+    headerRows->addLayout(top);
+    queryRow=row(6);
+    queryRow->setContentsMargins(12,0,12,8);
+    queryRow->addWidget(search,1);
+    submitSearch=button("搜索","soft");
+    submitSearch->setMinimumHeight(36);
+    connect(submitSearch,&QPushButton::clicked,this,&Window::runSearch);
+    queryRow->addWidget(submitSearch);
+    headerRows->addLayout(queryRow);
+    contents->addLayout(headerRows);
+#else
+    contents->addLayout(top);
+#endif
+    contents->addWidget(divider());
 
     auto body=new QVBoxLayout;body->setContentsMargins(18,9,18,6);body->setSpacing(4);
     auto bar=row(7);
+#ifdef QINGYIN_EMBEDDED
+    body->setContentsMargins(10,5,10,4);
+    bar->setSpacing(3);
+#endif
     heading=label("我的歌单","heading");heading->setSizePolicy(QSizePolicy::Maximum,QSizePolicy::Preferred);
     count=label("","muted");
     back=iconBtn("back","返回   Alt+←");connect(back,&QPushButton::clicked,this,&Window::goBack);
     bar->addWidget(back);bar->addWidget(heading);bar->addWidget(count);
+#ifdef QINGYIN_EMBEDDED
+    bar->setStretch(1,1);
+#endif
 #ifndef QINGYIN_LOCAL_ONLY
     refresh=iconBtn("refresh","刷新   F5",16);connect(refresh,&QPushButton::clicked,this,[this]{query();});
     lxCatalog=new QComboBox;
@@ -186,9 +246,23 @@ void Window::setup() {
         if(!term.trimmed().isEmpty()) {search->setText(term);runSearch();}
     });
     bar->addWidget(refresh);
-    bar->addStretch();bar->addWidget(lxCatalog);
+#ifndef QINGYIN_EMBEDDED
+    bar->addStretch();
+#endif
+    bar->addWidget(lxCatalog);
+    importButton=button("导入歌单");
+    importButton->setIcon(glyph("plus",c.accent,16));
+    importButton->setAccessibleName("导入歌单");
+    connect(importButton,&QPushButton::clicked,this,[this]{importPlaylist();});
+    bar->addWidget(importButton);
 #else
     bar->addStretch();
+    auto *chooseLrc=button("选择歌词…");
+    chooseLrc->setAccessibleName("为当前歌曲选择本地歌词");
+    chooseLrc->hide();
+    connect(this,&Window::playerChanged,chooseLrc,[this,chooseLrc]{chooseLrc->setVisible(!now().isEmpty());});
+    connect(chooseLrc,&QPushButton::clicked,this,&Window::chooseLyrics);
+    bar->addWidget(chooseLrc);
 #endif
     body->addLayout(bar);
     notice=label("","warn");notice->setWordWrap(true);notice->hide();
@@ -202,6 +276,11 @@ void Window::setup() {
     blank->addStretch(4);
     for(auto l:{emptyIcon,emptyTitle,emptyInfo}){l->setAlignment(Qt::AlignCenter);blank->addWidget(l);}
     blank->addSpacing(5);blank->addWidget(cta,0,Qt::AlignHCenter);blank->addStretch(5);
+#ifdef QINGYIN_EMBEDDED
+    blank->setContentsMargins(6,0,6,2);
+    blank->setSpacing(6);
+    empty->setSizePolicy(QSizePolicy::Preferred,QSizePolicy::Ignored);
+#endif
     body->addWidget(empty,1);
     connect(cta,&QPushButton::clicked,this,[this]{
         if(emptyAction=="open") openDialog();
@@ -215,7 +294,7 @@ void Window::setup() {
 
     list=new QListWidget;list->setUniformItemSizes(true);list->setMouseTracking(true);
     list->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
-#ifdef QINGYIN_LOCAL_ONLY
+#ifdef QINGYIN_COMPACT
     QScroller::grabGesture(list->viewport(),QScroller::TouchGesture);
 #endif
 #ifndef QINGYIN_LOCAL_ONLY
@@ -226,7 +305,7 @@ void Window::setup() {
     list->setSelectionMode(QAbstractItemView::SingleSelection);
     list->setAccessibleName("曲目与歌单");list->viewport()->installEventFilter(this);
     delegate=new SongDelegate(list);list->setItemDelegate(delegate);
-#ifdef QINGYIN_LOCAL_ONLY
+#ifdef QINGYIN_COMPACT
     connect(list,&QListWidget::itemClicked,this,[this](auto *item){activate(list->row(item));});
 #else
     connect(list,&QListWidget::itemDoubleClicked,this,[this](auto *item){activate(list->row(item));});
@@ -239,6 +318,13 @@ void Window::setup() {
         bool folder=item->data(Qt::UserRole).toJsonObject()["kind"]=="playlist";
         QMenu menu(this);
         menu.addAction(folder?"打开歌单":"播放",[this,i]{activate(i);});
+#ifndef QINGYIN_LOCAL_ONLY
+        if(folder) {
+            const auto playlist=item->data(Qt::UserRole).toJsonObject();
+            menu.addAction("导入到其他平台…",[this,playlist]{importPlaylist(playlist);});
+            if(playlist.contains("saved")) menu.addAction("删除本机歌单…",[this,playlist]{removeImported(playlist);});
+        }
+#endif
         if(!folder && !queueView) menu.addAction("加入播放队列",[this,i]{enqueue(i);});
         if(queueView) menu.addAction("从队列移除",[this,i]{removeFromQueue(i);});
         menu.exec(list->viewport()->mapToGlobal(point));
@@ -266,7 +352,7 @@ void Window::setup() {
     });
 
     auto transport=row(6);transport->setContentsMargins(19,8,19,16);
-#ifdef QINGYIN_LOCAL_ONLY
+#ifdef QINGYIN_COMPACT
     transport->setContentsMargins(8,6,8,12);
     transport->setSpacing(3);
 #endif
@@ -288,7 +374,7 @@ void Window::setup() {
         info->addWidget(l);
     }
     card->addLayout(info,1);
-#ifdef QINGYIN_LOCAL_ONLY
+#ifdef QINGYIN_COMPACT
     auto *lyricsHint=label("歌词","fine");
     lyricsHint->setAttribute(Qt::WA_TransparentForMouseEvents);
     card->addWidget(lyricsHint);
@@ -306,7 +392,7 @@ void Window::setup() {
     connect(next,&QPushButton::clicked,this,[this]{changeTrack(1);});
     connect(play,&QPushButton::clicked,this,&Window::toggle);
     auto control=row(11);control->addWidget(previous);control->addWidget(play);control->addWidget(next);
-#ifdef QINGYIN_LOCAL_ONLY
+#ifdef QINGYIN_COMPACT
     control->setSpacing(10);
 #endif
     order=iconBtn("order","播放顺序");
@@ -350,13 +436,18 @@ void Window::setup() {
     });
     auto options=row(6);
     options->addStretch();
-#ifdef QINGYIN_LOCAL_ONLY
+#ifdef QINGYIN_COMPACT
     for(auto *button:{previous,next,order,queueButton}) {
         button->setProperty("touch",true);
         button->setFixedSize(40,40);
     }
     auto left=row();
     left->addWidget(order);
+#ifdef QINGYIN_EMBEDDED
+    left->setSpacing(1);
+    qualityButton->setStyleSheet("padding:0 3px; min-height:38px;");
+    left->addWidget(qualityButton);
+#endif
     left->addStretch();
     transport->addLayout(left,1);
 #else
@@ -404,6 +495,30 @@ Obj Window::args(QString p,QString op) {
     return q;
 }
 void Window::layoutCatalogHeader() {
+#ifdef QINGYIN_EMBEDDED
+    logo->hide();
+    brandName->hide();
+    catalogHeader->setContentsMargins(8,8,10,7);
+    catalogHeader->setSpacing(5);
+    const bool landscape=width()>=570 && height()<520;
+    headerRows->setDirection(landscape?QBoxLayout::LeftToRight:QBoxLayout::TopToBottom);
+    headerRows->setStretch(1,landscape?1:0);
+    queryRow->setContentsMargins(landscape?0:12,landscape?7:0,12,8);
+    emptyIcon->setVisible(height()>=440);
+    emptyInfo->setVisible(height()>=385 || (landscape && now().isEmpty()));
+    menuButton->setFixedSize(36,36);
+    loginButton->setFixedHeight(36);
+    if(source=="lx") loginButton->setText("添加音源");
+    importButton->setVisible(lxCatalog->isHidden() || width()>=540);
+    count->setVisible(width()>=375 && (lxCatalog->isHidden() || width()>=510));
+    heading->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);
+    const int free=width()-34-(back->isHidden()?0:35)-(refresh->isHidden()?0:35)-
+        (count->isHidden()?0:count->sizeHint().width()+3)-
+        (importButton->isHidden()?0:importButton->sizeHint().width()+3)-
+        (lxCatalog->isHidden()?0:qMax(lxCatalog->minimumWidth(),lxCatalog->sizeHint().width())+3);
+    heading->setText(heading->fontMetrics().elidedText(heading->toolTip(),Qt::ElideRight,qMax(36,free)));
+    submitSearch->setEnabled(search->isEnabled());
+#else
     // The LX action mixes CJK and Latin text. Make room for the actual
     // font metrics before shrinking any interactive control.
     const int controls=platforms->minimumWidth()+search->minimumWidth()+
@@ -415,6 +530,7 @@ void Window::layoutCatalogHeader() {
     catalogHeader->setSpacing(gap);
     brandName->setVisible(!compact);
     logo->setVisible(!compact || width()>=controls+logo->sizeHint().width()+2*inset+4*gap+3);
+#endif
 }
 void Window::updateAccount() {
     auto name=accounts.value(source)["name"].toString();
@@ -456,7 +572,7 @@ void Window::saveAuth(QString p,const Obj &auth) {
             return;
         }
         settings.setValue(p+"/remember",ok);
-        if(!ok) showNotice("系统密钥环不可用，这次登录只保留到关闭窗口。");
+        if(!ok) showNotice("系统密钥环不可用，这次登录只保留到退出轻音。");
     });
 }
 void Window::restoreAuth(QString p) {
@@ -546,6 +662,9 @@ void Window::logout(QString p) {
     choose(p);
 }
 void Window::openSite(const QString &provider) {
+#ifdef QINGYIN_EMBEDDED
+    if(!QDesktopServices::openUrl(QUrl(siteOf(provider)))) showNotice("无法打开浏览器。");
+#else
     if((provider!="kw" && provider!="mg") || !webLoginAvailable(provider)) {
         if(!QDesktopServices::openUrl(QUrl(siteOf(provider)))) showNotice("无法打开浏览器。");
         return;
@@ -570,6 +689,7 @@ void Window::openSite(const QString &provider) {
         if(e==QProcess::FailedToStart) clean(true);
     });
     process->start(QCoreApplication::applicationDirPath()+"/qingyin-login",{provider+"-site"});
+#endif
 }
 void Window::accountMenu() {
     if(source=="lx") {sourceDialog();return;}
@@ -587,12 +707,15 @@ void Window::accountMenu() {
     menu.exec(loginButton->mapToGlobal(QPoint(0,loginButton->height()+3)));
 }
 
-void Window::choose(QString p) {
+void Window::displayChannel(const QString &p) {
     source=p;
-    settings.setValue("platform",source);
     refreshSources();
     platforms->setCurrentIndex(platforms->findData(p));
     updateAccount();
+}
+void Window::choose(QString p) {
+    settings.setValue("platform",p);
+    displayChannel(p);
     home();
 }
 void Window::home() {
@@ -630,8 +753,14 @@ void Window::navigate(Page dest,bool remember) {
     page=std::move(dest);showNotice("");
 #ifndef QINGYIN_LOCAL_ONLY
     bridge.abort(listJob);
+    // A saved playlist may belong to another platform. Use that platform's
+    // login and search while viewing it, then restore the previous page.
+    if(page.op=="imported") page.channel=page.provider;
+    if(page.channel.isEmpty()) page.channel=source;
+    if(page.channel!=source) displayChannel(page.channel);
     search->setText(page.query);
-    if(page.op!="local" && page.rows.isEmpty() && (page.op!="library"||accounts.contains(source))) {query();return;}
+    if((page.op=="tracks" || page.op=="search" || (page.op=="library" && accounts.contains(source))) &&
+       page.rows.isEmpty()) {query();return;}
 #endif
     render(true);
 }
@@ -696,7 +825,8 @@ void Window::checkPageEnd() {
     });
 }
 void Window::query(int offset) {
-    if(page.op=="local" || offset<0 || (page.op=="library" && !accounts.contains(source))) return;
+    if(page.op=="local" || page.op=="imported" || page.op=="imports" ||
+       offset<0 || (page.op=="library" && !accounts.contains(source))) return;
     bridge.abort(listJob);
     loading=true;failed=false;retryMore=offset>0;
     if(!offset) {page.rows.clear();page.next=-1;page.scroll=0;page.emptyPages=0;}
@@ -745,11 +875,13 @@ void Window::render(bool reset) {
     count->setText(busy?"加载中…":v.rows.isEmpty()?QString():QString("%1%2").arg(v.rows.size()).arg(playlists?(v.provider=="bili"?" 个收藏夹":" 个歌单"):" 首"));
     queueButton->setChecked(queueView && !nowPlaying->isChecked());
 #ifndef QINGYIN_LOCAL_ONLY
-    lxCatalog->setVisible(source=="lx" && !queueView && page.op!="local" && lxCatalog->count()>0);
-    refresh->setVisible(!queueView && page.op!="local" && (!folders||accounts.contains(source)));
+    lxCatalog->setVisible(source=="lx" && !queueView && page.op!="local" && page.op!="imports" && lxCatalog->count()>0);
+    refresh->setVisible(!queueView && page.op!="local" && page.op!="imports" && page.op!="imported" &&
+                        (!folders||accounts.contains(source)));
     refresh->setEnabled(!busy);
     more->setVisible(v.next>0 && !v.rows.isEmpty() && (queueView?queueFailed:failed));
     more->setEnabled(!busy);
+    layoutCatalogHeader();
 #endif
     empty->setVisible(v.rows.isEmpty());list->setVisible(!v.rows.isEmpty());
     if(v.rows.isEmpty()) {
@@ -759,6 +891,7 @@ void Window::render(bool reset) {
         else setEmpty("music","播放本地音乐","播放时轻触下方歌名查看歌词。","选择音频","open");
 #else
         else if(loading || (folders&&keyringBusy.contains(source)&&!accounts.contains(source))) setEmpty("bars","正在载入…","");
+        else if(page.op=="imports") setEmpty("list","还没有本机歌单","点「导入歌单」添加，也可以打开平台歌单再导入。");
         else if(folders && source=="lx") showSourceHome();
         else if(folders && !supportsLogin(source))
             setEmpty("search","搜索"+nameOf(source),source=="kw"?
@@ -767,7 +900,12 @@ void Window::render(bool reset) {
         else if(folders && expiredAccounts.contains(source))
             setEmpty("user","登录已失效","重新登录"+nameOf(source)+"后即可继续使用。","重新登录","login");
         else if(folders && !accounts.contains(source))
-            setEmpty("music","听自己的歌单",source=="bd"?"用波点音乐扫码登录，播放需中国大陆网络。":
+            setEmpty("music","听自己的歌单",source=="bd"?
+#ifdef Q_OS_ANDROID
+                        "可在本机波点音乐中确认登录，播放需中国大陆网络。":
+#else
+                        "用波点音乐扫码登录，播放需中国大陆网络。":
+#endif
                         source=="bili"?(webLoginAvailable(source)?"登录后查看收藏夹。支持扫码、官网短信与第三方授权。":"扫码查看收藏夹，或按 BV 号搜索。"):
                         source=="mg"?"在独立窗口使用咪咕官网登录，也可以先搜索歌曲。":
                         (source=="kg" || source=="kugou")?"可用手机号验证码、手机 QQ 或酷狗 App 登录。两版登录状态分别保存。":
@@ -917,18 +1055,28 @@ void Window::resizeEvent(QResizeEvent *e) {
 #endif
     volume->setVisible(width()>=700);
     mute->setVisible(width()>=500);
+#ifndef QINGYIN_EMBEDDED
     if(heading) {
         const auto text=queueView?QString("播放队列"):page.title;
         heading->setText(heading->fontMetrics().elidedText(text,Qt::ElideRight,qMax(120,width()-430)));
     }
+#endif
     updatePlayer();
 }
 void Window::closeEvent(QCloseEvent *e) {
     if(loginDialog) loginDialog->reject();
-    showLyrics(false);
     for(auto *chooser:findChildren<QFileDialog *>("audioChooser")) chooser->reject();
+    for(auto *chooser:findChildren<QFileDialog *>("lyricChooser")) chooser->reject();
     if(!isMaximized() && !isFullScreen()) settings.setValue("size",size());
     settings.setValue("volume",volume->value());
     settings.setValue("mode",playMode);settings.sync();
+#ifdef QINGYIN_DESKTOP
+    if(!quitting && backgroundAvailable() && settings.value("closeToTray",true).toBool()) {
+        e->ignore();
+        hide();
+        return;
+    }
+#endif
+    showLyrics(false);
     QWidget::closeEvent(e);
 }

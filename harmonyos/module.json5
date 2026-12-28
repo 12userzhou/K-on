@@ -3,7 +3,7 @@
     "name": "entry",
     "type": "entry",
     "srcEntry": "./ets/qabilitystage/QAbilityStage.ets",
-    "description": "轻音本地音乐播放器",
+    "description": "轻音音乐播放器",
     "mainElement": "QAbility",
     "deviceTypes": ["phone", "tablet", "2in1"],
     "deliveryWithInstall": true,
@@ -14,7 +14,7 @@
         "name": "QAbility",
         "srcEntry": "./ets/qability/QAbility.ets",
         "launchType": "specified",
-        "description": "选择本地音乐，播放并查看歌词",
+        "description": "搜索在线曲库，播放音乐并查看歌词",
         "icon": "$media:layered_image",
         "label": "$string:QAbility_label",
         "startWindowIcon": "$media:qingyin",
@@ -29,6 +29,6 @@
         ]
       }
     ],
-    "requestPermissions": []
+    "requestPermissions": [{"name":"ohos.permission.INTERNET"}]
   }
 }

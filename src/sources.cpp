@@ -110,9 +110,11 @@ void Window::showSourceHome() {
 void Window::sourceDialog() {
     QDialog dialog(this);
     dialog.setWindowTitle("LX Music 音源");
+    auto layout=dialogBody(&dialog,{532,540});
+#ifndef QINGYIN_EMBEDDED
     dialog.resize(532,462);
-    auto layout=new QVBoxLayout(&dialog);
     layout->setContentsMargins(20,18,20,16);
+#endif
     layout->setSpacing(10);
     auto intro=new QLabel("仅导入可信且获授权的桌面版 .js 音源。播放时脚本能获取曲目信息和音质，可访问公网 HTTPS 服务。轻音不会向脚本发送登录凭据。");
     intro->setWordWrap(true);
@@ -128,8 +130,14 @@ void Window::sourceDialog() {
     link->setInputMethodHints(Qt::ImhSensitiveData|Qt::ImhNoPredictiveText|Qt::ImhUrlCharactersOnly);
     auto fetch=new QPushButton("从链接导入");
     fetch->setObjectName("soft");
+#ifdef QINGYIN_EMBEDDED
+    layout->addWidget(link);
+    imports->addWidget(add);
+    imports->addStretch();
+#else
     imports->addWidget(add);
     imports->addWidget(link,1);
+#endif
     imports->addWidget(fetch);
     layout->addLayout(imports);
     auto choices=new QListWidget;
@@ -160,7 +168,7 @@ void Window::sourceDialog() {
     actions->addWidget(close);
     actions->addWidget(select);
     layout->addLayout(actions);
-    QProcess *job=nullptr;
+    RequestJob *job=nullptr;
     auto current=[choices]{
         return choices->currentItem()?choices->currentItem()->data(Qt::UserRole).toString():QString();
     };
@@ -240,16 +248,33 @@ void Window::sourceDialog() {
         link->setText({}); // Drop the undo history along with the URL.
         startImport({{"provider","lx"},{"op","lx-import"},{"link",input}});
     });
-    connect(add,&QPushButton::clicked,&dialog,[&]{
-        const auto path=QFileDialog::getOpenFileName(&dialog,"导入 LX Music 音源",{},"LX Music 音源 (*.js)");
+    const auto readScript=[&](const QString &path){
         if(path.isEmpty()) return;
         QFile file(path);
-        if(!QFileInfo(file).isFile() || !file.open(QIODevice::ReadOnly)) {detail->setText("无法读取音源文件。");return;}
+        if(!file.open(QIODevice::ReadOnly)) {detail->setText("无法读取音源文件。");return;}
         const auto script=file.read(maxSize+1);
         if(file.error()!=QFileDevice::NoError || script.isEmpty() || script.size()>maxSize || !script.isValidUtf8()) {
             detail->setText("请选择不超过 1 MiB 的 UTF-8 JavaScript 文件。");return;
         }
         startImport({{"provider","lx"},{"op","lx-info"},{"script",QString::fromUtf8(script)}},script);
+    };
+    connect(add,&QPushButton::clicked,&dialog,[&]{
+        auto *f=new QFileDialog(&dialog,"导入 LX Music 音源");
+        f->setAttribute(Qt::WA_DeleteOnClose);
+        f->setFileMode(QFileDialog::ExistingFile);
+#ifdef Q_OS_ANDROID
+        f->setSupportedSchemes({"file","content"});
+#else
+        f->setNameFilter("LX Music 音源 (*.js)");
+#endif
+        connect(f,&QDialog::accepted,&dialog,[f,readScript]{
+            const auto url=f->selectedUrls().value(0);
+            if(url.isLocalFile() && QFileInfo(url.toLocalFile()).isFile()) readScript(url.toLocalFile());
+#ifdef Q_OS_ANDROID
+            else if(url.scheme()=="content") readScript(url.toString(QUrl::FullyEncoded));
+#endif
+        });
+        f->open();
     });
     const auto changed=[this]{
         refreshSources();

@@ -28,12 +28,14 @@ bool validAuthorization(const QUrl &url,const QString &id) {
 }
 }
 
-SpotifyLogin::SpotifyLogin() : bridge(this) {
+SpotifyLogin::SpotifyLogin(QWidget *parent) : QDialog(parent),bridge(this) {
     setWindowTitle("Spotify 登录");
     setStyleSheet(::styleSheet(colors()));
+    auto *layout=dialogBody(this,{430,502});
+#ifndef QINGYIN_EMBEDDED
     setFixedWidth(430);
-    auto *layout=new QVBoxLayout(this);
     layout->setContentsMargins(24,22,24,20);
+#endif
     layout->setSpacing(12);
     auto label=[layout](QString text,QString style="fine"){
         auto *l=new QLabel(text);
@@ -46,7 +48,10 @@ SpotifyLogin::SpotifyLogin() : bridge(this) {
     label("登录 Spotify","hero");
     label("在系统浏览器中授权。这里只显示账号名称，关闭窗口即清除。歌单和播放请使用 Spotify 官方服务。");
     label("在开发者面板登记以下回调地址，端口由系统临时分配。");
-    auto *setup=new QHBoxLayout;
+    auto *setup=new QBoxLayout(QBoxLayout::LeftToRight);
+#ifdef QINGYIN_EMBEDDED
+    setup->setDirection(QBoxLayout::TopToBottom);
+#endif
     auto *uri=new QLabel(redirect);
     uri->setObjectName("title");
     uri->setTextInteractionFlags(Qt::TextSelectableByMouse|Qt::TextSelectableByKeyboard);
@@ -71,6 +76,13 @@ SpotifyLogin::SpotifyLogin() : bridge(this) {
     action=new QPushButton;
     action->setObjectName("primary");
     row->addWidget(action);
+#ifdef QINGYIN_EMBEDDED
+    row->setDirection(QBoxLayout::TopToBottom);
+    auto *close=new QPushButton("关闭");
+    close->setAutoDefault(false);
+    connect(close,&QPushButton::clicked,this,&QDialog::reject);
+    row->addWidget(close);
+#endif
     for(auto *b:{action,official,dashboard}) b->setCursor(Qt::PointingHandCursor);
     action->setDefault(true);
     official->setAutoDefault(false);
