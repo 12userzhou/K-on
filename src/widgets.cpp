@@ -6,13 +6,126 @@
 #include <QSvgRenderer>
 #include <QStyleHints>
 #include <QCache>
+#include <QComboBox>
 #include <QDialog>
+#include <QMessageBox>
+#include <QPushButton>
 #include <QVBoxLayout>
 #ifdef QINGYIN_EMBEDDED
+#include <QLabel>
+#include <QPointer>
 #include <QScroller>
 #include <QScreen>
 #include <QScrollArea>
+#include <QTimer>
 #endif
+
+#ifdef QINGYIN_EMBEDDED
+// On touch screens, a short tap can open and immediately dismiss a native
+// combo popup. A modal list also gives long song titles room to wrap.
+namespace {
+class TouchChoice final: public QComboBox {
+    QPointer<QDialog> choices;
+    bool pressed=false;
+protected:
+    void mousePressEvent(QMouseEvent *e) override {
+        if(e->button()!=Qt::LeftButton) {QComboBox::mousePressEvent(e);return;}
+        pressed=true;
+        e->accept();
+    }
+    void mouseReleaseEvent(QMouseEvent *e) override {
+        if(e->button()!=Qt::LeftButton) {QComboBox::mouseReleaseEvent(e);return;}
+        const bool open=pressed && rect().contains(e->position().toPoint());
+        pressed=false;
+        e->accept();
+        if(open) showPopup();
+    }
+public:
+    void showPopup() override {
+        if(!count() || !isEnabled()) return;
+        if(choices) {choices->raise();return;}
+        auto *dialog=new QDialog(this);
+        dialog->setObjectName("choiceDialog");
+        dialog->setAttribute(Qt::WA_DeleteOnClose);
+        choices=dialog;
+        const auto title=accessibleName().isEmpty()?QString("请选择"):accessibleName();
+        dialog->setWindowTitle(title);
+        auto *layout=new QVBoxLayout(dialog);
+        layout->setContentsMargins(12,8,12,12);
+        auto *bar=new QHBoxLayout;
+        auto *heading=new QLabel(title);
+        heading->setObjectName("heading");
+        heading->setTextFormat(Qt::PlainText);
+        bar->addWidget(heading,1);
+        auto *cancel=new QPushButton("取消");
+        cancel->setAutoDefault(false);
+        cancel->setMinimumHeight(40);
+        bar->addWidget(cancel);
+        layout->addLayout(bar);
+        auto *list=new QListWidget;
+        list->setObjectName("touchChoices");
+        list->setAccessibleName(title);
+        list->setWordWrap(true);
+        list->setTextElideMode(Qt::ElideNone);
+        list->setResizeMode(QListView::Adjust);
+        list->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        list->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+        QScroller::grabGesture(list->viewport(),QScroller::TouchGesture);
+        for(int i=0;i<count();++i) list->addItem(itemText(i));
+        list->setCurrentRow(currentIndex());
+        layout->addWidget(list,1);
+        auto choose=[this,dialog,list](QListWidgetItem *item){
+            const int i=list->row(item);
+            if(choices!=dialog || i<0 || i>=count() || itemText(i)!=item->text()) return;
+            dialog->accept();
+            setCurrentIndex(i);
+            emit activated(i);
+        };
+        connect(list,&QListWidget::itemClicked,dialog,choose);
+        connect(list,&QListWidget::itemActivated,dialog,choose);
+        connect(cancel,&QPushButton::clicked,dialog,&QDialog::reject);
+        connect(dialog,&QDialog::finished,this,[this]{
+            choices.clear();
+            QComboBox::hidePopup();
+        });
+        auto fit=[this,dialog]{
+            dialog->resize(QSize(480,580).boundedTo(screen()->availableGeometry().size()).boundedTo(window()->size()));
+        };
+        connect(screen(),&QScreen::availableGeometryChanged,dialog,fit,Qt::QueuedConnection);
+        fit();
+        dialog->open();
+        list->setFocus();
+        QTimer::singleShot(0,list,[list]{if(list->currentItem()) list->scrollToItem(list->currentItem());});
+    }
+    void hidePopup() override {
+        if(choices) choices->reject();
+        else QComboBox::hidePopup();
+    }
+};
+}
+#endif
+
+QComboBox *choiceBox() {
+#ifdef QINGYIN_EMBEDDED
+    return new TouchChoice;
+#else
+    auto *choice=new QComboBox;
+    choice->setView(new QListView);
+    return choice;
+#endif
+}
+
+bool confirmRemoval(QWidget *parent,const QString &title,const QString &message) {
+    QMessageBox box(QMessageBox::Question,title,message,QMessageBox::Yes|QMessageBox::Cancel,parent);
+    box.setTextFormat(Qt::PlainText);
+    box.setDefaultButton(QMessageBox::Cancel);
+    box.button(QMessageBox::Cancel)->setText("取消");
+    box.button(QMessageBox::Yes)->setText("删除");
+#ifdef QINGYIN_EMBEDDED
+    for(auto *button:box.buttons()) button->setMinimumSize(76,44);
+#endif
+    return box.exec()==QMessageBox::Yes;
+}
 
 QVBoxLayout *dialogBody(QDialog *dialog,QSize preferred) {
 #ifdef QINGYIN_EMBEDDED
@@ -54,7 +167,7 @@ Colors colors() {
 }
 
 QString styleSheet(const Colors &c) {
-    return QString(R"(
+    auto sheet=QString(R"(
         QWidget { color: @text; font-size: 14px; }
         QWidget#root, QDialog, QWidget#dialogBody, QScrollArea { background: @bg; }
         QLabel { background: transparent; }
@@ -105,6 +218,8 @@ QString styleSheet(const Colors &c) {
         QProgressBar::chunk {background:@accent; border-radius:2px;}
         QListWidget#importPreview::item {padding:6px 4px; border-radius:5px;}
         QListWidget#importPreview::item:selected {background:@selected; color:@accent;}
+        QListWidget#touchChoices::item {min-height:32px; padding:9px 10px; border-radius:8px;}
+        QListWidget#touchChoices::item:selected {background:@selected; color:@accent; font-weight:600;}
         QListWidget {background:@bg; border:none; outline:0; }
         QListWidget#lyricLines {font-size:16px;}
         QListWidget#lyricLines::item {padding:7px 0; border-radius:7px;}
@@ -129,6 +244,10 @@ QString styleSheet(const Colors &c) {
     )").replace("@bg",c.bg).replace("@text",c.text).replace("@second",c.second).replace("@muted",c.muted)
       .replace("@line",c.line).replace("@hover",c.hover).replace("@panel",c.panel).replace("@inner",c.inner)
       .replace("@accent",c.accent).replace("@active",c.active).replace("@selected",c.selected).replace("@warning",c.warning);
+#ifdef QINGYIN_EMBEDDED
+    sheet+="QMenu::item {padding:11px 16px;}";
+#endif
+    return sheet;
 }
 
 QIcon glyph(const QString &name,const QString &color,int size) {

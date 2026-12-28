@@ -939,6 +939,9 @@ private slots:
             QTimer::singleShot(40,dialog,[]{
                 auto *box=qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
                 QVERIFY(box);
+                QCOMPARE(box->defaultButton(),box->button(QMessageBox::Cancel));
+                QCOMPARE(box->button(QMessageBox::Yes)->text(),QString("删除"));
+                QCOMPARE(box->button(QMessageBox::Cancel)->text(),QString("取消"));
                 box->button(QMessageBox::Yes)->click();
             });
             remove->click();
@@ -1384,7 +1387,7 @@ private slots:
     }
     void playlistTransfer_data() {
         QTest::addColumn<QString>("mode");
-        for(const auto *m:{"create","append","changed"}) QTest::newRow(m)<<QString::fromLatin1(m);
+        for(const auto *m:{"create","append","changed","stop"}) QTest::newRow(m)<<QString::fromLatin1(m);
     }
     void playlistTransfer() {
         QFETCH(QString,mode);
@@ -1427,8 +1430,18 @@ private slots:
         }
         screenshot(*d,"playlist-"+mode);
         start->click();
+        if(mode=="stop") {
+            // Cancellation must not silently kill a request already sent to
+            // the platform or send a second write after the stop request.
+            d->reject();
+            QVERIFY(d->isVisible());
+            QVERIFY(status->text().contains("正在等待本批结果"));
+        }
         QTRY_VERIFY_WITH_TIMEOUT(button(d,"完成"),12000);
-        if(mode=="append") {
+        if(mode=="stop") {
+            QVERIFY(status->text().contains("已停止"));
+            QVERIFY(status->text().contains("平台已接收 0 首"));
+        } else if(mode=="append") {
             QVERIFY2(status->text().contains("跳过已收录 1 首"),qPrintable(status->text()));
             QVERIFY(status->text().contains("部分歌曲未确认"));
         } else {
@@ -1436,6 +1449,40 @@ private slots:
         }
         screenshot(*d,"playlist-result-"+mode);
         button(d,"完成")->click();
+    }
+    void playlistResume() {
+        Window w;
+        simulate(w);
+        w.importPlaylist();
+        QPointer<QDialog> d=w.findChild<QDialog *>("importDialog");
+        QVERIFY(d);
+        auto *input=d->findChild<QPlainTextEdit *>("importInput");
+        auto *rows=d->findChild<QListWidget *>("importPreview");
+        auto *status=d->findChild<QLabel *>("importStatus");
+        auto *target=d->findChild<QComboBox *>("importPlatform");
+        auto *start=d->findChild<QPushButton *>("primary");
+        auto *resume=button(d,"继续匹配");
+        QVERIFY(input && rows && status && target && start && resume);
+        input->setPlainText("https://music.163.com/playlist?id=730");
+        target->setCurrentIndex(target->findData("tx"));
+        start->click();
+        d->reject();
+        QVERIFY(start->isEnabled());
+        QVERIFY(status->text().contains("已停止读取"));
+        start->click();
+        QTRY_COMPARE_WITH_TIMEOUT(rows->count(),2,12000);
+        d->reject();
+        QVERIFY(resume->isVisible() && resume->isEnabled());
+        QVERIFY(status->text().contains("尚未写入账号"));
+        resume->click();
+        QTRY_VERIFY_WITH_TIMEOUT(start->isEnabled(),12000);
+        QCOMPARE(rows->count(),2);
+        QCOMPARE(rows->item(0)->checkState(),Qt::Checked);
+        QVERIFY(rows->item(1)->text().contains("请核对"));
+        QVERIFY(resume->isHidden());
+        d->reject();
+        QTRY_VERIFY(d.isNull());
+        QTRY_VERIFY(w.bridge.findChildren<QProcess *>().isEmpty());
     }
     void errorMessages() {
         QVERIFY(Bridge::errorText({{"code","preview"}},"kg").contains("试听"));

@@ -121,8 +121,7 @@ void Window::login(QString p,std::function<void()> after) {
 #ifdef QINGYIN_EMBEDDED
     tabs->setParent(dialog);
     tabs->hide();
-    auto *picker=new QComboBox;
-    picker->setView(new QListView);
+    auto *picker=choiceBox();
     picker->setAccessibleName("登录方式");
     for(const auto &method:methods) picker->addItem(method.label,method.id);
     picker->setCurrentIndex(initial);
@@ -161,7 +160,7 @@ void Window::login(QString p,std::function<void()> after) {
     auto *phone=digits("中国大陆手机号","1[3-9][0-9]{9}",11);
     auto *code=digits("短信验证码","[0-9]{4,8}",8);
     code->setEchoMode(QLineEdit::Password);
-    auto *accountsBox=new QComboBox;
+    auto *accountsBox=choiceBox();
     accountsBox->setAccessibleName("选择酷狗账号");
     accountsBox->setPlaceholderText("请选择要登录的酷狗账号");
     accountsBox->hide();

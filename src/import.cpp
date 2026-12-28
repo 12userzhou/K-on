@@ -8,7 +8,6 @@
 #include <QJsonDocument>
 #include <QListView>
 #include <QScroller>
-#include <QMessageBox>
 #include <QPainter>
 #include <QPlainTextEdit>
 #include <QProgressBar>
@@ -120,9 +119,8 @@ QPushButton *action(const QString &s,const QString &style={}) {
     return b;
 }
 QComboBox *combo(const QString &id) {
-    auto *b=new QComboBox;
+    auto *b=choiceBox();
     b->setObjectName(id);
-    b->setView(new QListView);
     b->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Fixed);
     return b;
 }
@@ -187,8 +185,7 @@ void Window::openImported(const Obj &entry) {
 void Window::removeImported(const Obj &entry) {
     const auto path=diskPath(entry["saved"].toString());
     if(path.isEmpty() || QFileInfo(path).isSymLink()) return;
-    if(QMessageBox::question(this,"删除本机歌单","仅从轻音移除此歌单，平台账号和播放队列会保留。确认删除？",
-       QMessageBox::Yes|QMessageBox::Cancel,QMessageBox::Cancel)!=QMessageBox::Yes) return;
+    if(!confirmRemoval(this,"删除本机歌单","仅从轻音移除此歌单，平台账号和播放队列会保留。确认删除？")) return;
     if(!QFile::remove(path)) {showNotice("无法删除本机歌单。");return;}
     history.clear();
     showImported();
@@ -694,6 +691,10 @@ public:
         layout->addWidget(header);
         layout->addWidget(steps,1);
         auto *entry=pane();
+        mode->setAccessibleName("歌单来源");
+        platform->setAccessibleName("目标曲库");
+        candidate->setAccessibleName("选择匹配曲目");
+        saveTo->setAccessibleName("保存位置");
         if(!current.isEmpty()) mode->addItem("当前歌单 · "+current["title"].toString(),"current");
         mode->addItem("歌单链接或分享文字","link");
         mode->addItem("曲目清单 · 歌名 - 歌手","title");

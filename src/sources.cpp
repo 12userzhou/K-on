@@ -5,7 +5,9 @@
 #include <QFileDialog>
 #include <QJsonArray>
 #include <QJsonDocument>
-#include <QMessageBox>
+#ifdef QINGYIN_EMBEDDED
+#include <QScroller>
+#endif
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QStandardPaths>
@@ -143,6 +145,13 @@ void Window::sourceDialog() {
     auto choices=new QListWidget;
     choices->setObjectName("sourceChoices");
     choices->setAccessibleName("音源列表");
+#ifdef QINGYIN_EMBEDDED
+    constexpr int sourceRowHeight=46;
+    choices->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+    QScroller::grabGesture(choices->viewport(),QScroller::TouchGesture);
+#else
+    constexpr int sourceRowHeight=36;
+#endif
     layout->addWidget(choices,1);
     auto detail=new QLabel;
     detail->setWordWrap(true);
@@ -162,7 +171,12 @@ void Window::sourceDialog() {
     auto select=new QPushButton("使用所选音源");
     auto close=new QPushButton("关闭");
     select->setObjectName("primary");
-    for(auto b:{add,fetch,remove,select,close}) b->setAutoDefault(false);
+    for(auto b:{add,fetch,remove,select,close}) {
+        b->setAutoDefault(false);
+#ifdef QINGYIN_EMBEDDED
+        b->setMinimumHeight(42);
+#endif
+    }
     actions->addWidget(remove);
     actions->addStretch();
     actions->addWidget(close);
@@ -200,7 +214,7 @@ void Window::sourceDialog() {
         auto append=[&](QString name,QString id){
             auto row=new QListWidgetItem((active==id?"✓  ":"    ")+name,choices);
             row->setData(Qt::UserRole,id);
-            row->setSizeHint(QSize(160,36));
+            row->setSizeHint(QSize(160,sourceRowHeight));
             if(id==preferred) choices->setCurrentItem(row);
         };
         append("平台默认",{});
@@ -290,7 +304,7 @@ void Window::sourceDialog() {
     };
     connect(remove,&QPushButton::clicked,&dialog,[&]{
         const auto id=current();
-        if(!validId(id) || QMessageBox::question(&dialog,"删除音源","删除轻音保存的这份音源副本？原文件会保留。")!=QMessageBox::Yes) return;
+        if(!validId(id) || !confirmRemoval(&dialog,"删除音源","删除轻音保存的这份音源副本？原文件会保留。")) return;
         if(QFile::exists(sourcePath(id)) && !QFile::remove(sourcePath(id))) {
             detail->setText("未能删除音源文件。");return;
         }

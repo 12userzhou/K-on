@@ -127,11 +127,10 @@ void Window::setup() {
 #else
     catalogHeader=top;
     brandName=name;
-    platforms=new QComboBox;
+    platforms=choiceBox();
     platforms->setAccessibleName("音乐平台");
     platforms->setCursor(Qt::PointingHandCursor);
     platforms->setMinimumWidth(142);
-    platforms->setView(new QListView);
     for(const auto &p:providerIds()) platforms->addItem(nameOf(p),p);
     connect(platforms,&QComboBox::activated,this,[this](int i){choose(platforms->itemData(i).toString());});
 #ifdef QINGYIN_EMBEDDED
@@ -163,7 +162,11 @@ void Window::setup() {
         if(!queueView && page.op=="imported")
             menu.addAction("删除此本机歌单…",[this]{removeImported(page.item);});
         menu.addSeparator();
-        menu.addAction(glyph("folder",colors().second,17),"选择本地音频…\tCtrl+O",this,&Window::openDialog);
+        QString audioTitle="选择本地音频…";
+#ifndef QINGYIN_EMBEDDED
+        audioTitle+="\tCtrl+O";
+#endif
+        menu.addAction(glyph("folder",colors().second,17),audioTitle,this,&Window::openDialog);
         menu.addAction("选择本地歌词…",this,&Window::chooseLyrics)->setEnabled(!now().isEmpty());
 #ifndef QINGYIN_EMBEDDED
         menu.addAction("用文件管理器打开音乐文件夹",[this]{
@@ -234,10 +237,9 @@ void Window::setup() {
 #endif
 #ifndef QINGYIN_LOCAL_ONLY
     refresh=iconBtn("refresh","刷新   F5",16);connect(refresh,&QPushButton::clicked,this,[this]{query();});
-    lxCatalog=new QComboBox;
+    lxCatalog=choiceBox();
     lxCatalog->setAccessibleName("LX Music 搜索曲库");
     lxCatalog->setToolTip("在音源支持的公开曲库中搜索");
-    lxCatalog->setView(new QListView);
     lxCatalog->setMinimumWidth(140);
     connect(lxCatalog,&QComboBox::activated,this,[this]{
         settings.setValue("lxCatalog",lxCatalog->currentData());

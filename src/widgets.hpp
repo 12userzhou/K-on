@@ -9,7 +9,10 @@ struct Colors {
     QString bg,panel,inner,text,second,muted,line,hover,accent,selected,active,warning;
 };
 class QDialog;
+class QComboBox;
 class QVBoxLayout;
+QComboBox *choiceBox();
+bool confirmRemoval(QWidget *parent,const QString &title,const QString &message);
 QVBoxLayout *dialogBody(QDialog *dialog,QSize preferred={});
 Colors colors();
 QString styleSheet(const Colors &c);

@@ -5,6 +5,7 @@
 #include <QApplication>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QSignalSpy>
 #include <QJsonArray>
 #include <QUrlQuery>
 #include <QTcpSocket>
@@ -82,6 +83,52 @@ private slots:
         QCOMPARE(AppConfirmation::parse("wy","https://music.163.com/login?codekey=sample").package,
                  QString("com.netease.cloudmusic"));
         QVERIFY(AppConfirmation::parse("wy","https://unknown@music.163.com/login?codekey=sample").package.isEmpty());
+    }
+    void touchChoices() {
+        Window w;
+        w.resize(360,640);
+        w.show();
+        QTest::qWait(40);
+        QSignalSpy activated(w.platforms,&QComboBox::activated);
+        QTest::mouseClick(w.platforms,Qt::LeftButton);
+        QPointer<QDialog> sheet=w.findChild<QDialog *>("choiceDialog");
+        QVERIFY(sheet && sheet->isVisible());
+        auto *list=sheet->findChild<QListWidget *>("touchChoices");
+        QVERIFY(list && list->count()==9);
+        QTest::qWait(50);
+        snapshot(sheet,"platforms");
+        const int index=w.platforms->findData("wy");
+        const auto rect=list->visualItemRect(list->item(index));
+        QVERIFY(rect.height()>=42);
+        QVERIFY(list->viewport()->rect().contains(rect.center()));
+        QTest::mouseClick(list->viewport(),Qt::LeftButton,Qt::NoModifier,rect.center());
+        QTRY_VERIFY(sheet.isNull());
+        QCOMPARE(activated.size(),1);
+        QCOMPARE(w.source,"wy");
+        w.importButton->click();
+        auto *d=w.findChild<QDialog *>("importDialog");
+        QVERIFY(d);
+        auto *mode=d->findChild<QComboBox *>("importMode");
+        auto *target=d->findChild<QComboBox *>("importPlatform");
+        QVERIFY(mode && target);
+        QTest::mouseClick(mode,Qt::LeftButton);
+        sheet=d->findChild<QDialog *>("choiceDialog");
+        QVERIFY(sheet && sheet->isVisible());
+        QTest::keyClick(sheet,Qt::Key_Escape);
+        QTRY_VERIFY(sheet.isNull());
+        QCOMPARE(mode->currentData().toString(),"link");
+        QTest::mouseClick(target,Qt::LeftButton);
+        sheet=d->findChild<QDialog *>("choiceDialog");
+        QVERIFY(sheet && sheet->isVisible());
+        list=sheet->findChild<QListWidget *>("touchChoices");
+        QVERIFY(list && list->count()==8);
+        QTest::qWait(40);
+        const auto tx=list->visualItemRect(list->item(target->findData("tx")));
+        QTest::mouseClick(list->viewport(),Qt::LeftButton,Qt::NoModifier,tx.center());
+        QTRY_VERIFY(sheet.isNull());
+        QCOMPARE(target->currentData().toString(),"tx");
+        QVERIFY(d->isVisible());
+        d->reject();
     }
     void appLogin_data() {
         QTest::addColumn<QString>("platform");
