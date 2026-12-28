@@ -117,6 +117,11 @@ def check(path, signer=None, abi="arm64-v8a"):
         expected = check_android(path, signer, abi) if path.suffix == ".apk" else check_harmony(archive)
         names = archive.namelist()
         require(len(set(names)) == len(names), "Duplicate archive entries")
+        if path.suffix == ".apk":
+            dex = [archive.read(n) for n in names if re.fullmatch(r"classes\d*\.dex", n)]
+            for name in ("PlatformLogin", "PlaybackService"):
+                descriptor = f"Lorg/qingyin/player/{name};".encode()
+                require(any(descriptor in data for data in dex), f"Missing Android {name} implementation")
         # An APK v2+ or a signed HAP has an extra signing block before the ZIP directory.
         last = max(archive.infolist(), key=lambda entry: entry.header_offset)
         with path.open("rb") as raw:

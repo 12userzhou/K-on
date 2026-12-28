@@ -49,6 +49,15 @@ void Window::setupAndroidPlayback() {
         const bool visible=state!=Qt::ApplicationSuspended && state!=Qt::ApplicationHidden;
         setUpdatesEnabled(visible);
         if(visible) updateClock();
+        // Android can recreate the surface after reporting the activity as
+        // resumed. A paused player has no position ticks to repaint it later.
+        if(state==Qt::ApplicationActive) {
+            for(const int delay:{100,650}) QTimer::singleShot(delay,this,[this]{
+                if(!updatesEnabled() || !isVisible()) return;
+                update();
+                if(auto *modal=qApp->activeModalWidget()) modal->update();
+            });
+        }
     });
     // Merge the temporary stopped/empty state during a change of track.
     auto *refresh=new QTimer(this);
