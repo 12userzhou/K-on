@@ -6,7 +6,7 @@
 int main(int argc,char **argv) {
     prepareDesktop();
     QApplication app(argc,argv);
-    QApplication::setApplicationDisplayName("K-on");
+    QApplication::setApplicationDisplayName("轻音");
     QApplication::setStyle("Fusion");
     QApplication::setWindowIcon(QIcon(":/qingyin.svg"));
     SpotifyLogin dialog;

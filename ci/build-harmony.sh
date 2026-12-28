@@ -19,6 +19,23 @@ if [[ ! -x "$deploy" ]]; then deploy=$(command -v harmonydeployqt); fi
 "$deploy" --input "$build/qingyin-harmony-deployment-settings.json" --output "$build/hap" --release --no-build
 (
     cd "$build/hap"
+    # Qt writes the default launcher name into every locale during deployment.
+    python3 - <<'PY'
+import json
+from pathlib import Path
+
+for root, key in (("AppScope", "app_name"), ("entry/src/main", "QAbility_label")):
+    resources = Path(root) / "resources"
+    base = resources / "base/element/string.json"
+    english = resources / "en_US/element/string.json"
+    data = json.loads((english if english.exists() else base).read_text(encoding="utf-8"))
+    names = [item for item in data["string"] if item["name"] == key]
+    if len(names) != 1:
+        raise SystemExit(f"Missing or ambiguous launcher label {key}")
+    names[0]["value"] = "K-on"
+    english.parent.mkdir(parents=True, exist_ok=True)
+    english.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+PY
     ohpm install
     hvigorw assembleHap -p buildMode=release --no-daemon
 )

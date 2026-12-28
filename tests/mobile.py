@@ -62,8 +62,9 @@ def check_android(path, signer, abi):
         require(digests == [signer.lower()], "Unexpected Android signing certificate")
     result = subprocess.check_output([android_tool("aapt"), "dump", "badging", path], encoding="utf-8")
     require(f"native-code: '{abi}'" in result.splitlines(), f"Expected a single {abi} APK")
-    require("package: name='org.qingyin.player'" in result and "application-label:'K-on'" in result,
-            "Unexpected Android identity")
+    require("package: name='org.qingyin.player'" in result, "Unexpected Android identity")
+    require({"application-label:'轻音'", "application-label-en:'K-on'"} <= set(result.splitlines()),
+            "Expected 轻音 as the default launcher label and K-on in English")
     require("sdkVersion:'28'" in result and "targetSdkVersion:'36'" in result and
             "launchable-activity: name='org.qtproject.qt.android.bindings.QtActivity'" in result and
             "application-debuggable" not in result, "Expected a launchable Android release for APIs 28 to 36")
@@ -110,6 +111,9 @@ def check_harmony(archive):
     manifest = json.loads(archive.read("module.json"))
     require(manifest["app"]["bundleName"] == "org.qingyin.player", "Unexpected HarmonyOS bundle")
     require(manifest["app"].get("debug") is False, "Expected a HarmonyOS release")
+    resources = archive.read("resources.index")
+    require("轻音".encode() in resources and b"K-on" in resources,
+            "Missing Chinese or English HarmonyOS app name")
     module = manifest["module"]
     require(module.get("requestPermissions") == [{"name": "ohos.permission.INTERNET"}],
             "Unexpected HarmonyOS permissions")

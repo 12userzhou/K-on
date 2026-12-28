@@ -30,16 +30,16 @@ void Window::addExitActions(QMenu &menu) {
         resident->setEnabled(backgroundAvailable());
         resident->setChecked(settings.value("closeToTray",true).toBool());
     });
-    menu.addAction("退出 K-on\tCtrl+Q",this,&Window::quitPlayer);
+    menu.addAction("退出轻音\tCtrl+Q",this,&Window::quitPlayer);
 }
 
 void Window::setupTray() {
     if(tray) return;
     new QShortcut(QKeySequence("Ctrl+Q"),this,[this]{quitPlayer();});
     tray=new QSystemTrayIcon(windowIcon(),this);
-    tray->setToolTip("K-on");
+    tray->setToolTip("轻音");
     auto *menu=new QMenu(this);
-    menu->addAction("显示 K-on",this,&Window::raisePlayer);
+    menu->addAction("显示轻音",this,&Window::raisePlayer);
     menu->addSeparator();
     auto *prevAction=menu->addAction("上一首",[this]{changeTrack(-1,Advance::Remote);});
     auto *toggleAction=menu->addAction("播放 / 暂停",this,&Window::toggle);

@@ -3,7 +3,7 @@
     "name": "entry",
     "type": "entry",
     "srcEntry": "./ets/qabilitystage/QAbilityStage.ets",
-    "description": "K-on 音乐播放器",
+    "description": "轻音音乐播放器",
     "mainElement": "QAbility",
     "deviceTypes": ["phone", "tablet", "2in1"],
     "deliveryWithInstall": true,

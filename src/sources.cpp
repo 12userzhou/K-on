@@ -119,7 +119,7 @@ void Window::sourceDialog() {
     layout->setContentsMargins(20,18,20,16);
 #endif
     layout->setSpacing(10);
-    auto intro=new QLabel("仅导入可信且获授权的桌面版 .js 音源。播放时脚本能获取曲目信息和音质，可访问公网 HTTPS 服务。K-on 不会向脚本发送登录凭据。");
+    auto intro=new QLabel("仅导入可信且获授权的桌面版 .js 音源。播放时脚本能获取曲目信息和音质，可访问公网 HTTPS 服务。轻音不会向脚本发送登录凭据。");
     intro->setWordWrap(true);
     intro->setObjectName("fine");
     layout->addWidget(intro);
@@ -311,7 +311,7 @@ void Window::sourceDialog() {
     };
     connect(remove,&QPushButton::clicked,&dialog,[&]{
         const auto id=current();
-        if(!validId(id) || !confirmRemoval(&dialog,"删除音源","删除 K-on 保存的这份音源副本？原文件会保留。")) return;
+        if(!validId(id) || !confirmRemoval(&dialog,"删除音源","删除轻音保存的这份音源副本？原文件会保留。")) return;
         if(QFile::exists(sourcePath(id)) && !QFile::remove(sourcePath(id))) {
             detail->setText("未能删除音源文件。");return;
         }

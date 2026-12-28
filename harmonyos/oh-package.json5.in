@@ -3,6 +3,6 @@
   "name": "qingyin",
   "version": "@PROJECT_VERSION@",
   "license": "AGPL-3.0-only",
-  "description": "K-on 音乐播放器",
+  "description": "轻音音乐播放器",
   "dependencies": {}
 }

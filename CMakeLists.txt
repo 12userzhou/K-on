@@ -66,6 +66,9 @@ if(ANDROID)
     configure_file(android/PlatformLogin.java "${apk_template}/src/org/qingyin/player/PlatformLogin.java" COPYONLY)
     configure_file(android/RemoteEditor.java "${apk_template}/src/org/qingyin/player/RemoteEditor.java" COPYONLY)
     configure_file(android/PlaybackService.java "${apk_template}/src/org/qingyin/player/PlaybackService.java" COPYONLY)
+    foreach(locale IN ITEMS values values-en)
+        configure_file(android/res/${locale}/qingyin.xml "${apk_template}/res/${locale}/qingyin.xml" COPYONLY)
+    endforeach()
     configure_file(android/res/drawable/qingyin.xml "${apk_template}/res/drawable/qingyin.xml" COPYONLY)
     configure_file(android/res/drawable-xhdpi/tv_banner.png "${apk_template}/res/drawable-xhdpi/tv_banner.png" COPYONLY)
     set(qt_gradle "${QT6_INSTALL_PREFIX}/${QT6_INSTALL_DATA}/src/android/templates/build.gradle")
@@ -75,7 +78,7 @@ if(ANDROID)
     file(CONFIGURE OUTPUT "${apk_template}/build.gradle" CONTENT "${gradle}" @ONLY)
     set_target_properties(qingyin PROPERTIES QT_ANDROID_PACKAGE_NAME "org.qingyin.player"
         QT_ANDROID_VERSION_CODE 3
-        QT_ANDROID_APP_NAME "K-on" QT_ANDROID_VERSION_NAME "${PROJECT_VERSION}"
+        QT_ANDROID_APP_NAME "轻音" QT_ANDROID_VERSION_NAME "${PROJECT_VERSION}"
         QT_ANDROID_COMPILE_SDK_VERSION 36 QT_ANDROID_TARGET_SDK_VERSION 36
         QT_ANDROID_SDK_BUILD_TOOLS_REVISION "36.0.0"
         QT_ANDROID_PACKAGE_SOURCE_DIR "${apk_template}")
@@ -91,7 +94,7 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "OHOS")
     set_target_properties(qingyin PROPERTIES
         QT_HARMONYOS_PACKAGE_SOURCE_DIR "${hap_template}"
         QT_HARMONYOS_APP_BUNDLE_NAME "org.qingyin.player"
-        QT_HARMONYOS_APP_NAME "qingyin" QT_HARMONYOS_APP_LABEL "K-on"
+        QT_HARMONYOS_APP_NAME "qingyin" QT_HARMONYOS_APP_LABEL "轻音"
         QT_HARMONYOS_APP_VENDOR "K-on"
         QT_HARMONYOS_APP_ICON "${CMAKE_CURRENT_SOURCE_DIR}/assets/qingyin.svg"
         QT_HARMONYOS_APP_VERSION_NAME "${PROJECT_VERSION}"

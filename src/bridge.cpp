@@ -106,7 +106,7 @@ QProcess *Bridge::request(Obj q, Reply callback) {
 void Bridge::keyring(QString action, QString provider, const Obj &auth, Reply callback) {
     auto p = new QProcess(this);
     QStringList args{action};
-    if (action=="store") args << "--label=K-on · " + nameOf(provider);
+    if (action=="store") args << "--label=轻音 · " + nameOf(provider);
     args << "application" << "local.qingyin.player" << "provider" << provider;
     p->setStandardErrorFile(QProcess::nullDevice());
     auto complete=[p,callback](bool ok) {

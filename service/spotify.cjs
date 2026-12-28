@@ -30,7 +30,7 @@ function waitForGrant(clientId,send,timeout,port) {
       const codes=params.getAll('code'),errors=params.getAll('error');
       if(params.getAll('state').length!==1 || params.get('state')!==state ||
          codes.length+errors.length!==1 || (codes.length && !/^[\x21-\x7e]{1,4096}$/.test(codes[0])))
-        return answer(400,'授权信息不匹配，请回到 K-on 重试。');
+        return answer(400,'授权信息不匹配，请回到轻音重试。');
       accepted=true;
       // Do not tear down the callback socket until the acknowledgement is sent.
       res.once('finish',()=>{
@@ -38,7 +38,7 @@ function waitForGrant(clientId,send,timeout,port) {
         else finish(null,{code:codes[0],redirect:origin+path,verifier});
       });
       res.once('close',()=>{if(!res.writableFinished) finish(fail('spotify-grant'));});
-      answer(200,'已收到 Spotify 授权结果。请关闭本页，返回 K-on 查看。');
+      answer(200,'已收到 Spotify 授权结果。请关闭本页，返回轻音查看。');
     });
     const timer=setTimeout(()=>finish(fail('spotify-expired')),timeout);
     function finish(error,value) {

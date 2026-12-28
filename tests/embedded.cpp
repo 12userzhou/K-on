@@ -32,7 +32,7 @@ private slots:
         w.resize(960,540);
         w.show();
         QTRY_VERIFY(w.platforms->hasFocus());
-        QVERIFY(w.windowTitle()=="K-on");
+        QVERIFY(w.windowTitle()=="轻音");
         QTRY_VERIFY(w.platforms->findChild<QWidget *>("remoteOutline"));
         snapshot(&w,"tv-home");
         QTest::keyClick(w.platforms,Qt::Key_Right);

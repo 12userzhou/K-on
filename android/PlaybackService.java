@@ -159,7 +159,7 @@ public final class PlaybackService extends Service {
             launch.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT | Intent.FLAG_ACTIVITY_SINGLE_TOP);
             open = PendingIntent.getActivity(this, 0, launch, IMMUTABLE);
         }
-        session = new MediaSession(this, "K-on");
+        session = new MediaSession(this, getApplicationInfo().loadLabel(getPackageManager()).toString());
         session.setPlaybackToLocal(MUSIC);
         session.setSessionActivity(open);
         session.setCallback(new MediaSession.Callback() {

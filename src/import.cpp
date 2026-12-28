@@ -188,7 +188,7 @@ void Window::openImported(const Obj &entry) {
 void Window::removeImported(const Obj &entry) {
     const auto path=diskPath(entry["saved"].toString());
     if(path.isEmpty() || QFileInfo(path).isSymLink()) return;
-    if(!confirmRemoval(this,"删除本机歌单","仅从 K-on 移除此歌单，平台账号和播放队列会保留。确认删除？")) return;
+    if(!confirmRemoval(this,"删除本机歌单","仅从轻音移除此歌单，平台账号和播放队列会保留。确认删除？")) return;
     if(!QFile::remove(path)) {showNotice("无法删除本机歌单。");return;}
     history.clear();
     showImported();
@@ -527,7 +527,7 @@ class PlaylistTransfer final : public QDialog {
         saveTo->clear();
         if(!account.isEmpty() && createProviders.contains(target))
             saveTo->addItem("在"+nameOf(target)+"新建歌单","create");
-        saveTo->addItem("保存在 K-on · 仅本机","local");
+        saveTo->addItem("保存在轻音 · 仅本机","local");
         library->setVisible(supportsLogin(target));
         library->setText(account.isEmpty()?"登录"+nameOf(target)+"后写入账号…":"加载我的歌单…");
         showTarget();

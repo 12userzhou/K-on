@@ -1,6 +1,12 @@
-# K-on 构建指南
+# 轻音（K-on）构建指南
 
 在项目根目录执行以下命令。各平台用独立的构建目录。完整的工具安装和制品检查步骤见 [GitHub Actions 工作流](../.github/workflows/build.yml)。`main` 分支推送、拉取请求和手动触发均会运行构建。工作流只读仓库内容，制品保留七天，移动制品不包含签名。
+
+## 用手机启动云端构建
+
+在手机浏览器登录有仓库写入权限的 GitHub 账号，打开 [Actions → Build K-on](https://github.com/12userzhou/K-on/actions/workflows/build.yml)，点 **Run workflow**，选择 `main` 并确认。任务提交后可以关电脑。打开对应运行记录就能看各平台进度、取消任务或重跑失败项。推送到 `main` 后会自动构建，无需重复点击。
+
+云端只处理已推送的代码。安卓正式签名在发布机器上完成，签名材料留在仓库外。需要安装时从 [Releases](https://github.com/12userzhou/K-on/releases/latest) 下载已签名的 APK。
 
 ## 共同要求
 
@@ -116,7 +122,7 @@ python3 tests/mobile.py --abi "$abi" "$build/android-build/qingyin.apk"
 python3 tests/android_storage.py emulator-5554
 ```
 
-脚本编译实际使用的 `LoginStorage.java`，用临时签名安装独立测试应用。只写入虚构数据，验证跨进程恢复、替换、平台隔离、异常记录和删除，最后卸载测试应用。整个过程不访问 K-on 的数据、正式签名或真实账号。
+脚本编译实际使用的 `LoginStorage.java`，用临时签名安装独立测试应用。只写入虚构数据，验证跨进程恢复、替换、平台隔离、异常记录和删除，最后卸载测试应用。整个过程不访问轻音的数据、正式签名或真实账号。
 
 ### Android 后台播放测试
 
@@ -126,7 +132,7 @@ python3 tests/android_storage.py emulator-5554
 python3 tests/android_playback.py emulator-5554 --prepare
 ```
 
-打开 K-on 的“更多 → 选择本地音频…”，在下载目录选择生成的 `K-on-test.wav`，确认开始播放后运行下条命令。脚本会回到桌面，检查前台播放服务，通过系统媒体按键暂停、恢复和停止，核对播放在同一进程中前进、停止后服务退出。该测试不需要登录。
+打开轻音的“更多 → 选择本地音频…”，在下载目录选择生成的 `K-on-test.wav`，确认开始播放后运行下条命令。脚本会回到桌面，检查前台播放服务，通过系统媒体按键暂停、恢复和停止，核对播放在同一进程中前进、停止后服务退出。该测试不需要登录。
 
 ```bash
 python3 tests/android_playback.py emulator-5554
@@ -148,7 +154,7 @@ python3 tests/android_playback.py emulator-5554 --prepare-tv
 
 ### Android 发布签名和校验
 
-安装请到 [Releases](https://github.com/12userzhou/K-on/releases/latest) 下载签名版 APK。K-on 的 Android 包名为 `org.qingyin.player`，正式版签名证书的 SHA-256 指纹为 `091b2e437a9719ae18b71a443e6d88c4d90e3d3a29d9a4c94e1d642e887b5623`。可用以下命令核对下载的 APK，替换文件名即可。
+安装请到 [Releases](https://github.com/12userzhou/K-on/releases/latest) 下载签名版 APK。轻音的 Android 包名为 `org.qingyin.player`，正式版签名证书的 SHA-256 指纹为 `091b2e437a9719ae18b71a443e6d88c4d90e3d3a29d9a4c94e1d642e887b5623`。可用以下命令核对下载的 APK，替换文件名即可。
 
 ```bash
 python3 tests/mobile.py --abi arm64-v8a --signer-sha256 091b2e437a9719ae18b71a443e6d88c4d90e3d3a29d9a4c94e1d642e887b5623 K-on-1.2.0-android-arm64.apk
@@ -183,7 +189,7 @@ python3 tests/mobile.py build-harmony/K-on-arm64-unsigned.hap
 
 第一个脚本按 SHA-256 校验源归档，构建 OpenSSL、Qt、Svg、ShaderTools、多媒体和必要的字体依赖。已有对应目标 Qt 时可跳过，调整 `QT_OHOS`。第二个脚本调用 `harmonydeployqt`、`ohpm` 和 `hvigorw`，生成 `build-harmony/K-on-arm64-unsigned.hap`。首次构建需要下载依赖。CI 通过 SDL 项目提供的镜像下载命令行工具并核对校验值。本机构建可使用自己的 DevEco 命令行工具。目标手机、平板或二合一设备需与生成包标注的 API 版本兼容。
 
-Actions 只缓存鸿蒙的目标 Qt、编译依赖和许可归档。Qt 或 SDK 版本、依赖构建脚本、许可收集脚本和项目许可声明的变化会使缓存失效。每次运行都重新构建并检查 K-on HAP。缓存中没有设备签名、SDK、应用成品或用户配置。
+Actions 只缓存鸿蒙的目标 Qt、编译依赖和许可归档。Qt 或 SDK 版本、依赖构建脚本、许可收集脚本和项目许可声明的变化会使缓存失效。每次运行都重新构建并检查轻音 HAP。缓存中没有设备签名、SDK、应用成品或用户配置。
 
 ## 制品核验与设备测试
 

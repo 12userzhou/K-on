@@ -127,7 +127,7 @@ void Window::toggle() {
 void Window::resumeMedia() {
 #ifdef Q_OS_ANDROID
     if(!requestAudioFocus()) {
-        failPlayback("当前无法获得音频焦点，请回到 K-on 后重试。");
+        failPlayback("当前无法获得音频焦点，请回到轻音后重试。");
         return;
     }
 #endif

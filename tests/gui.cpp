@@ -121,6 +121,7 @@ private slots:
     }
     void startup() {
         Window w;
+        QCOMPARE(w.windowTitle(),QStringLiteral("轻音"));
         w.show();
         QTRY_VERIFY(w.isVisible());
         QCOMPARE(w.source,"kg");

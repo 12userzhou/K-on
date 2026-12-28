@@ -29,7 +29,7 @@ public:
     PlayerRoot(QObject *parent,Window *p):QDBusAbstractAdaptor(parent),w(p){}
     bool yes() const {return true;}
     bool no() const {return false;}
-    QString title() const {return "K-on";}
+    QString title() const {return "轻音";}
     QString desktop() const {return "qingyin";}
     QStringList schemes() const {return {"file"};}
     QStringList mimeTypes() const;

@@ -9,7 +9,8 @@ from pathlib import Path
 
 import dbus
 import gi
-from gi.repository import Gio
+from gi.repository import Gio, GLib
+
 try:
     gi.require_version("GioUnix", "2.0")
     from gi.repository.GioUnix import DesktopAppInfo
@@ -35,7 +36,13 @@ def check(prefix, directory):
     # Ubuntu 24.04 exposes get_filename as an unbound GioUnix function.
     # The underlying GObject property works with both Gio and GioUnix.
     assert entry and Path(entry.props.filename).resolve() == prefix / "share/applications/qingyin.desktop"
-    assert entry.get_name() == "K-on" and entry.get_executable() == "K-on"
+    labels = GLib.KeyFile()
+    labels.load_from_file(entry.props.filename, GLib.KeyFileFlags.KEEP_TRANSLATIONS)
+    assert labels.get_string("Desktop Entry", "Name") == "轻音"
+    for locale, expected in (("zh_CN", "轻音"), ("en_US", "K-on")):
+        assert labels.get_locale_string("Desktop Entry", "Name", locale) == expected
+    assert entry.get_name() == labels.get_locale_string("Desktop Entry", "Name", None)
+    assert entry.get_executable() == "K-on"
     assert (prefix / "bin/K-on").samefile(prefix / "bin/qingyin")
     assert entry.get_icon().to_string() == "qingyin"
     assert (prefix / "share/icons/hicolor/scalable/apps/qingyin.svg").is_file()

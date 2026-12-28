@@ -56,7 +56,7 @@ Window::Window(QWidget *parent) : QWidget(parent)
 #endif
 {
     setObjectName("root");
-    setWindowTitle("K-on");
+    setWindowTitle("轻音");
     setWindowIcon(QIcon(":/qingyin.svg"));
     setAcceptDrops(true);
     setStyleSheet(::styleSheet(colors()));
@@ -121,7 +121,7 @@ void Window::setup() {
     auto top=row(13);top->setContentsMargins(20,16,20,15);
     auto brand=row(8);
     logo=label("");logo->setPixmap(QIcon(":/qingyin.svg").pixmap(30,30));
-    auto *name=label("K-on","brand");
+    auto *name=label("轻音","brand");
     brand->addWidget(logo);brand->addWidget(name);
     top->addLayout(brand);top->addSpacing(3);
 #ifdef QINGYIN_LOCAL_ONLY
@@ -187,8 +187,8 @@ void Window::setup() {
             auto dir=QStandardPaths::writableLocation(QStandardPaths::MusicLocation);
             if(!QFileInfo(dir).isDir()) dir=QDir::homePath();
             if(!QDesktopServices::openUrl(QUrl::fromLocalFile(dir)))
-                showNotice("无法打开文件管理器。请将本地音乐拖入 K-on。");
-            else showNotice("从文件管理器把音乐文件拖入 K-on 即可播放。",4500);
+                showNotice("无法打开文件管理器。请将本地音乐拖入轻音。");
+            else showNotice("从文件管理器把音乐文件拖入轻音即可播放。",4500);
         });
 #endif
         menu.addAction("LX Music 音源…",this,&Window::sourceDialog);
@@ -593,7 +593,7 @@ void Window::saveAuth(QString p,const Obj &auth) {
         }
         settings.setValue(p+"/remember",ok);
         settings.sync();
-        if(!ok) showNotice("系统密钥环不可用，这次登录只保留到退出 K-on。");
+        if(!ok) showNotice("系统密钥环不可用，这次登录只保留到退出轻音。");
     });
 }
 void Window::restoreAuth(QString p) {
@@ -622,9 +622,9 @@ void Window::forgetAuth(const QString &p) {
         // The empty library was showing a busy state while the keyring was clearing.
         if(source==p && page.op=="library" && !accounts.contains(p) && !queueView) render();
 #ifdef Q_OS_ANDROID
-        if(!r["ok"].toBool()) showNotice("清除登录时出错，已停用自动登录。可在系统设置中清除 K-on 应用数据。",0);
+        if(!r["ok"].toBool()) showNotice("清除登录时出错，已停用自动登录。可在系统设置中清除轻音应用数据。",0);
 #else
-        if(!r["ok"].toBool()) showNotice("密钥环清理失败。可在系统密钥管理器中删除“K-on”对应条目。",0);
+        if(!r["ok"].toBool()) showNotice("密钥环清理失败。可在系统密钥管理器中删除“轻音”对应条目。",0);
 #endif
     });
 }
@@ -956,7 +956,7 @@ void Window::render(bool reset) {
         else if(folders && source=="lx") showSourceHome();
         else if(folders && !supportsLogin(source))
             setEmpty("search","搜索"+nameOf(source),source=="kw"?
-                "搜索歌曲或粘贴酷我公开歌单链接。账号与会员播放在官网窗口使用，K-on 可选用已授权的 LX 音源。":
+                "搜索歌曲或粘贴酷我公开歌单链接。账号与会员播放在官网窗口使用，轻音可选用已授权的 LX 音源。":
                 "输入歌曲或歌手名。可导入获授权的音源播放，账号服务请在官网使用。","管理音源","sources");
         else if(folders && expiredAccounts.contains(source))
             setEmpty("user","登录已失效","重新登录"+nameOf(source)+"后即可继续使用。","重新登录","login");

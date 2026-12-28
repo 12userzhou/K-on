@@ -1,6 +1,6 @@
-# K-on 第三方组件说明
+# 轻音第三方组件说明
 
-K-on 使用 GNU Affero General Public License 第 3 版。项目的 LICENSE 是该许可全文。下表记录直接依赖，完整版本和间接依赖以 `service/package-lock.json` 和 `mobile/package-lock.json` 为准。安装时保留各包随附的许可、版权声明及说明文件。
+轻音使用 GNU Affero General Public License 第 3 版。项目的 LICENSE 是该许可全文。下表记录直接依赖，完整版本和间接依赖以 `service/package-lock.json` 和 `mobile/package-lock.json` 为准。安装时保留各包随附的许可、版权声明及说明文件。
 
 | 依赖 | 版本 | 许可 | 用途 |
 | --- | --- | --- | --- |
@@ -21,9 +21,9 @@ K-on 使用 GNU Affero General Public License 第 3 版。项目的 LICENSE 是�
 
 ## 随包文件
 
-- 酷狗依赖由本地归档 `service/vendor/KuGouMusicApi-v1.6.3.tgz` 提供，版权属 MakcRe。运行时的设备字段适配和 HTTPS 策略位于 K-on 自己的 providers.cjs。
+- 酷狗依赖由本地归档 `service/vendor/KuGouMusicApi-v1.6.3.tgz` 提供，版权属 MakcRe。运行时的设备字段适配和 HTTPS 策略位于轻音自己的 providers.cjs。
 - 更多来源见 `bodian-music-api/NOTICE`。该包由 Mintcolour/folia-major 的代码提取而来，保留上游 AGPL-3.0 许可与作者声明。
-- QQ 音乐依赖的 `THIRD_PARTY_NOTICES.md` 和 `LICENSES/Apache-2.0.txt` 说明其包含的 LX Music 桌面版代码。K-on 的脚本适配参考 [LX Music 桌面版文档](https://lxmusic.toside.cn/desktop/custom-source)，不附带第三方播放音源。
+- QQ 音乐依赖的 `THIRD_PARTY_NOTICES.md` 和 `LICENSES/Apache-2.0.txt` 说明其包含的 LX Music 桌面版代码。轻音的脚本适配参考 [LX Music 桌面版文档](https://lxmusic.toside.cn/desktop/custom-source)，不附带第三方播放音源。
 - 安装后各包的原始声明在 `share/qingyin/service/node_modules/<包名>/` 下，文件为 LICENSE、NOTICE、LICENSES 或 README 的 License 小节。agent-base、https-proxy-agent 的声明位于 README.md，cookie-signature 位于 Readme.md。
 - Linux 使用系统的 Qt、Qt WebEngine、Chromium、多媒体后端、Node.js 和桌面工具。请参照发行版所安装版本的版权和许可文件。
 - Windows 包含 Qt 动态库、Qt 多媒体插件及配套 FFmpeg，随附 Node.js 时保留 `Node-LICENSE.txt`。MSVC 构建附带 Microsoft Visual C++ 可再发行运行库，适用 Microsoft 的许可条款。本地 MinGW 构建附带 GCC 运行库及 MinGW-w64 的声明。Spotify 登录使用 Node.js 标准库和官方授权端点，不包含 Spotify 播放 SDK。

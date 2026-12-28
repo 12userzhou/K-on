@@ -82,14 +82,14 @@ int main(int argc,char **argv) {
     profile.setUrlRequestInterceptor(&interceptor);
     QWidget window;
     window.resize(QSize(1040,760).boundedTo(app.primaryScreen()->availableGeometry().size()));
-    window.setWindowTitle(login.siteOnly()?"K-on · 平台官网":"K-on · 平台网页登录");
+    window.setWindowTitle(login.siteOnly()?"轻音 · 平台官网":"轻音 · 平台网页登录");
     auto *layout=new QVBoxLayout(&window);
     auto *bar=new QHBoxLayout;
     auto *origin=new QLabel;
     origin->setTextFormat(Qt::PlainText);
     auto *refresh=new QPushButton("重新打开");
     auto *cancel=new QPushButton("取消");
-    auto *confirm=new QPushButton("授权 K-on 使用本次登录");
+    auto *confirm=new QPushButton("授权轻音使用本次登录");
     confirm->setEnabled(false);
     confirm->setVisible(!login.siteOnly());
     if(login.siteOnly()) cancel->setText("关闭官网");
@@ -98,8 +98,8 @@ int main(int argc,char **argv) {
     bar->addWidget(cancel);
     bar->addWidget(confirm);
     layout->addLayout(bar);
-    auto *notice=new QLabel("请在下方官网完成登录，再点右上角授权。仅本次登录会传给 K-on，请勿输入其他网站的凭据。");
-    if(login.siteOnly()) notice->setText("这是独立的临时官网窗口。登录和播放由平台提供，账号不会传给 K-on。关闭窗口即结束会话。");
+    auto *notice=new QLabel("请在下方官网完成登录，再点右上角授权。仅本次登录会传给轻音，请勿输入其他网站的凭据。");
+    if(login.siteOnly()) notice->setText("这是独立的临时官网窗口。登录和播放由平台提供，账号不会传给轻音。关闭窗口即结束会话。");
     notice->setWordWrap(true);
     layout->addWidget(notice);
     const QString instructions=notice->text();
@@ -124,7 +124,7 @@ int main(int argc,char **argv) {
     });
     QObject::connect(page,&QWebEnginePage::loadFinished,&window,[&](bool success){
         if(!success) {
-            if(login.session().isEmpty()) notice->setText("网页未能载入。请检查网络或返回 K-on 使用其他登录方式。");
+            if(login.session().isEmpty()) notice->setText("网页未能载入。请检查网络或返回轻音使用其他登录方式。");
             return;
         }
         if(login.session().isEmpty()) notice->setText(instructions);
@@ -145,7 +145,7 @@ int main(int argc,char **argv) {
         policy(authPage);
         child->setPage(authPage);
         QObject::connect(authPage,&QWebEnginePage::urlChanged,child,[child](const QUrl &url){
-            child->setWindowTitle("K-on · 登录网站  "+url.host());
+            child->setWindowTitle("轻音 · 登录网站  "+url.host());
         });
         QObject::connect(authPage,&QWebEnginePage::windowCloseRequested,child,&QWidget::close);
         r.openIn(authPage);
