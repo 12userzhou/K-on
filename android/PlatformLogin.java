@@ -42,8 +42,30 @@ public final class PlatformLogin extends Activity {
     private String attempt, origin, host;
     private WebView web;
     private TextView label;
-    private boolean finished, opened;
+    private boolean finished, opened, siteOnly;
+
+    // Independent website windows have no result channel and cannot approve.
+    public static synchronized boolean launchSite(Context context, String url, String script) {
+        if (!"https://www.kuwo.cn/".equals(url) && !"https://www.kugou.com/".equals(url)
+                && !"https://music.migu.cn/v5/".equals(url)) return false;
+        return launch(context, "site", url, script);
+    }
     private Set<String> keys;
+
+    // Package-scoped launcher intents also work when an app has no HTTPS
+    // intent filter. Never attach a pending approval to the launcher intent.
+    public static boolean launchClient(Context context, String pkg) {
+        if (!(context instanceof Activity)) return false;
+        try {
+            Intent launch = context.getPackageManager().getLaunchIntentForPackage(pkg);
+            if (launch == null) return false;
+            launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+            context.startActivity(launch);
+            return true;
+        } catch (RuntimeException unavailable) {
+            return false;
+        }
+    }
 
     // Called only with a package and an origin checked in AppConfirmation.
     public static boolean confirmInApp(Context context, String pkg, String url) {
@@ -117,7 +139,10 @@ public final class PlatformLogin extends Activity {
         if (finished) return;
         finished = true;
         synchronized (PlatformLogin.class) {
-            if (attempt != null && attempt.equals(current) && result == null) result = response;
+            if (attempt != null && attempt.equals(current) && result == null) {
+                if (siteOnly) current = site = panel = null;
+                else result = response;
+            }
             if (active == this) active = null;
         }
         handler.removeCallbacksAndMessages(null);
@@ -138,7 +163,7 @@ public final class PlatformLogin extends Activity {
     // Only after a separate, explicit user confirmation. Read the first-party
     // origin of this login window, never a QQ/WeChat authorization page.
     private void approve() {
-        if (finished || web == null) return;
+        if (finished || siteOnly || web == null) return;
         String cookies = CookieManager.getInstance().getCookie(origin);
         StringBuilder selected = new StringBuilder();
         if (cookies != null) for (String pair : cookies.split(";")) {
@@ -172,9 +197,15 @@ public final class PlatformLogin extends Activity {
         synchronized (PlatformLogin.class) {
             if (attempt == null || !attempt.equals(current) || active != null) { finished = true; finish(); return; }
             active = this;
+            siteOnly = "site".equals(attempt);
             origin = site;
         }
         switch (origin) {
+        case "https://www.kuwo.cn/":
+        case "https://www.kugou.com/":
+            if (!siteOnly) { complete("web-failed"); return; }
+            host = origin.contains("kuwo.cn") ? "kuwo.cn" : "kugou.com";
+            break;
         case "https://passport.bilibili.com/login":
             host = "bilibili.com";
             keys = new HashSet<>(Arrays.asList("SESSDATA","DedeUserID","DedeUserID__ckMd5","bili_jct","sid"));
@@ -216,12 +247,12 @@ public final class PlatformLogin extends Activity {
         }
         LinearLayout bar = new LinearLayout(this);
         frame.addView(bar);
-        button(bar, "取消", v -> complete("cancelled"));
+        button(bar, siteOnly ? "关闭官网" : "取消", v -> complete("cancelled"));
         button(bar, "重试", v -> { opened = false; web.loadUrl(origin); });
-        button(bar, "授权轻音", v -> approve()).setTextColor(Color.rgb(5, 113, 90));
+        if (!siteOnly) button(bar, "授权轻音", v -> approve()).setTextColor(Color.rgb(5, 113, 90));
         label = new TextView(this);
         label.setTextSize(13);
-        label.setText("请在官网登录。点「授权轻音」才会把本次登录用于轻音。");
+        label.setText(siteOnly ? "本次登录仅在官网生效，关闭后清除。" : "请在官网登录。点「授权轻音」才会把本次登录用于轻音。");
         frame.addView(label);
         web = new WebView(this);
         frame.addView(web, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
@@ -261,7 +292,7 @@ public final class PlatformLogin extends Activity {
                     label.setText("已拦截非登录页面，可返回官网重试。");
                     return;
                 }
-                label.setText(uri.getHost() + "  ·  仅当你点「授权轻音」时才同步本次登录。");
+                label.setText(uri.getHost() + (siteOnly ? "  ·  仅在官网生效" : "  ·  仅当你点「授权轻音」时才同步本次登录。"));
             }
             @Override public void onPageFinished(WebView view, String url) {
                 if (finished || opened || !origin.equals(url) || !origin.equals(view.getUrl())) return;
@@ -279,7 +310,7 @@ public final class PlatformLogin extends Activity {
         jar.setAcceptThirdPartyCookies(web, false);
         WebStorage.getInstance().deleteAllData();
         jar.removeAllCookies(done -> { if (!finished) web.loadUrl(origin); });
-        handler.postDelayed(() -> complete("web-expired"), 300000);
+        if (!siteOnly) handler.postDelayed(() -> complete("web-expired"), 300000);
     }
     @Override public void onBackPressed() {
         if (web != null && web.canGoBack()) web.goBack();

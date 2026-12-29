@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build the OpenSSL 3 libraries that Qt Network and Qt's FFmpeg load on Android.
 set -euo pipefail
-: "${ANDROID_NDK_ROOT:?Set ANDROID_NDK_ROOT to NDK r27c}"
+: "${ANDROID_NDK_ROOT:?Set ANDROID_NDK_ROOT to NDK 30.0.16248370}"
 abi=${1:?Supply arm64-v8a, armeabi-v7a, x86 or x86_64}
 case "$abi" in
     arm64-v8a) arch=arm64 ;;

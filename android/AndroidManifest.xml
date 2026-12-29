@@ -11,6 +11,14 @@
     <uses-feature android:name="android.software.leanback" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <queries>
+        <package android:name="com.kugou.android.lite" />
+        <package android:name="com.kugou.android" />
+        <package android:name="cn.wenyu.bodian" />
+        <package android:name="com.netease.cloudmusic" />
+        <package android:name="com.tencent.qqmusic" />
+        <package android:name="tv.danmaku.bili" />
+        <package android:name="cmccwm.mobilemusic" />
+        <package android:name="cn.kuwo.player" />
         <intent>
             <action android:name="android.intent.action.OPEN_DOCUMENT" />
             <category android:name="android.intent.category.OPENABLE" />

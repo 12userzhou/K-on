@@ -34,7 +34,7 @@ public:
             if(!policy.permits(url) && url.toString()!="about:blank") info.block(true);
             return;
         }
-        // The two site-only windows never return any login fields.
+        // Site-only windows never return any login fields.
         if((!policy.siteOnly() && info.resourceType()==QWebEngineUrlRequestInfo::ResourceTypeMedia) ||
            (url.scheme()!="https" && url.scheme()!="data" && url.scheme()!="about" &&
             url.scheme()!="blob" && url.scheme()!="wss")) info.block(true);
@@ -158,9 +158,11 @@ int main(int argc,char **argv) {
         if(available) notice->setText("已收到本站的登录信息。确认账号无误后，点右上角授权，或取消并丢弃。");
         else notice->setText("等待平台登录完成。若授权按钮一直不可用，请尝试其他登录方式。");
     };
-    auto *cookies=profile.cookieStore();
-    QObject::connect(cookies,&QWebEngineCookieStore::cookieAdded,&window,[&](const auto &c){update(c,false);});
-    QObject::connect(cookies,&QWebEngineCookieStore::cookieRemoved,&window,[&](const auto &c){update(c,true);});
+    if(!login.siteOnly()) {
+        auto *cookies=profile.cookieStore();
+        QObject::connect(cookies,&QWebEngineCookieStore::cookieAdded,&window,[&](const auto &c){update(c,false);});
+        QObject::connect(cookies,&QWebEngineCookieStore::cookieRemoved,&window,[&](const auto &c){update(c,true);});
+    }
     QObject::connect(cancel,&QPushButton::clicked,&app,&QApplication::quit);
     QObject::connect(refresh,&QPushButton::clicked,&window,[&]{openPanel=true;view->load(login.entry());});
     QObject::connect(confirm,&QPushButton::clicked,&window,[&]{

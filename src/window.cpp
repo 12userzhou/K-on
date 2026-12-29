@@ -3,6 +3,10 @@
 #ifdef QINGYIN_EMBEDDED
 #include "spotify.hpp"
 #include "tvfiles.hpp"
+#ifdef Q_OS_ANDROID
+#include "appconfirmation.hpp"
+#include "websession.hpp"
+#endif
 #endif
 #include <utility>
 #include <QApplication>
@@ -209,8 +213,15 @@ void Window::setup() {
 #endif
         });
         menu.addSeparator();
-#ifndef QINGYIN_EMBEDDED
-        if((source=="kw" || source=="mg") && webLoginAvailable(source))
+#ifdef Q_OS_ANDROID
+        if(!television && !AppConfirmation::clientPackage(source).isEmpty())
+            menu.addAction("打开本机"+nameOf(source),[this]{
+                if(!AppConfirmation::launchClient(source)) showNotice("无法打开"+nameOf(source)+"，请检查是否已安装。");
+                else showNotice("客户端登录不会自动同步到轻音。");
+            });
+#endif
+#if !defined(QINGYIN_EMBEDDED) || defined(Q_OS_ANDROID)
+        if((source=="kw" || source=="mg" || source=="kg" || source=="kugou") && webLoginAvailable(source))
             menu.addAction("在独立窗口登录和使用官网",[this]{openSite(source);});
 #endif
         menu.addAction("打开"+nameOf(source)+"官网",[this]{QDesktopServices::openUrl(QUrl(siteOf(source)));});
@@ -693,10 +704,21 @@ void Window::logout(QString p) {
     choose(p);
 }
 void Window::openSite(const QString &provider) {
-#ifdef QINGYIN_EMBEDDED
+#ifdef Q_OS_ANDROID
+    const WebSession site(provider+"-site");
+    if(site.siteOnly() && QNativeInterface::QAndroidApplication::isActivityContext()) {
+        const auto context=QNativeInterface::QAndroidApplication::context();
+        const auto url=QJniObject::fromString(site.entry().toString());
+        const auto script=QJniObject::fromString(site.panelScript("web"));
+        if(QJniObject::callStaticMethod<jboolean>("org/qingyin/player/PlatformLogin","launchSite",
+            "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;)Z",
+            context.object(),url.object(),script.object())) return;
+    }
+    if(!QDesktopServices::openUrl(QUrl(siteOf(provider)))) showNotice("无法打开官网。");
+#elif defined(QINGYIN_EMBEDDED)
     if(!QDesktopServices::openUrl(QUrl(siteOf(provider)))) showNotice("无法打开浏览器。");
 #else
-    if((provider!="kw" && provider!="mg") || !webLoginAvailable(provider)) {
+    if((provider!="kw" && provider!="mg" && provider!="kg" && provider!="kugou") || !webLoginAvailable(provider)) {
         if(!QDesktopServices::openUrl(QUrl(siteOf(provider)))) showNotice("无法打开浏览器。");
         return;
     }

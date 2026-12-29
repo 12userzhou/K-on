@@ -400,6 +400,22 @@ private slots:
                  QString("com.netease.cloudmusic"));
         QVERIFY(AppConfirmation::parse("wy","https://unknown@music.163.com/login?codekey=sample").package.isEmpty());
     }
+    void kugouTargets() {
+        const QString base="https://h5.kugou.com/apps/loginQRCode/html/index.html?qrcode=sample";
+        for(const auto &id:QStringList{"kg","kugou"}) {
+            const auto expected=id=="kg"?"com.kugou.android.lite":"com.kugou.android";
+            QCOMPARE(AppConfirmation::clientPackage(id),QString(expected));
+            const auto route=AppConfirmation::parse(id,base);
+            QCOMPARE(route.package,QString(expected));
+            QCOMPARE(route.url,QUrl(base));
+            for(const auto &bad:QStringList{base+"&qrcode=other",base+"#x",base+"&callback=x",
+                   QString(base).replace("https:","http:"),QString(base).replace("h5.","@h5."),
+                   QString(base).replace(".com/",".com.example/")})
+                QVERIFY(AppConfirmation::parse(id,bad).package.isEmpty());
+        }
+        QVERIFY(AppConfirmation::parse("bd",base).package.isEmpty());
+        QVERIFY(AppConfirmation::clientPackage("lx").isEmpty());
+    }
     void touchChoices() {
         Window w;
         w.resize(360,640);

@@ -8,6 +8,7 @@ QString Bridge::errorText(const Obj &r, const QString &p) {
     if (c == "web-failed") return "网页登录组件未能启动或意外退出。可使用其他登录方式。";
     if (c == "cancelled") return "已取消网页登录。";
     if (c == "phone-invalid") return "请输入 11 位中国大陆手机号。";
+    if (c == "edition-mismatch") return "酷狗版本参数不一致，已停止登录。请重新选择渠道。";
     if (c == "sms-invalid") return "验证码不正确或已过期，请检查后重试。";
     if (c == "sms-failed") return "平台没有确认发送验证码。请稍后再试，或选其他登录方式。";
     if (c == "multi-account") return "这个手机号关联多个账号，请指定要登录的酷狗账号。";

@@ -27,13 +27,13 @@ QList<Method> methodsFor(const QString &p) {
     if(webLoginAvailable(p)) {
         if(p=="bili") methods.append({{"web-sms","手机号登录",{}},{"web-qq","QQ 登录",{}},{"web-wx","微信登录",{}}});
         else if(p=="tx") methods.append(Method{"web","QQ 账号",{}});
-        else if(p=="wy") methods.append(Method{"web","QQ / 微信",{}});
+        else if(p=="wy") methods.append({{"web","QQ / 微信",{}},{"web-sms","官网短信",{}}});
     }
 #ifdef QINGYIN_EMBEDDED
     methods.removeIf([](const Method &m){return m.id=="mobile";});
 #ifdef Q_OS_ANDROID
     for(auto &m:methods) {
-        if(m.id=="qr") m.label="App 确认或扫码";
+        if(m.id=="qr") m.label=p=="kg"?"概念版确认或扫码":"App 确认或扫码";
         if(m.id=="qq") m.label="QQ 扫码";
         if(m.id=="wx") m.label="微信扫码";
         if(p=="tx" && m.id=="web") m.label="官网 · QQ / 微信";
@@ -128,7 +128,7 @@ void Window::login(QString p,std::function<void()> after) {
         b->setProperty("method",methods[i].id);
         tabLayout->addWidget(b,1);
         group->addButton(b,i);
-        if(methods[i].id==saved || (saved=="web" && methods[i].id=="web-sms")) initial=i;
+        if(methods[i].id==saved || (p=="bili" && saved=="web" && methods[i].id=="web-sms")) initial=i;
     }
 #ifdef QINGYIN_EMBEDDED
     tabs->setParent(dialog);
@@ -199,6 +199,7 @@ void Window::login(QString p,std::function<void()> after) {
     smsLayout->addWidget(accountsBox);
     smsLayout->addWidget(manualId);
     smsLayout->addWidget(submit);
+    if(p=="kg") smsLayout->addWidget(message("短信可能署名「酷狗音乐」。请核对登录用途。","smsOrigin"));
     smsLayout->addWidget(message("手机号和验证码仅用于本次"+nameOf(p)+"登录，轻音不会保存。","muted"));
     smsLayout->addStretch();
     pages->addWidget(smsPage);
@@ -231,6 +232,10 @@ void Window::login(QString p,std::function<void()> after) {
     auto *actions=new QHBoxLayout;
     auto *official=action(p=="mg"?"使用官网窗口":"浏览器打开官网 ↗");
     official->setToolTip(p=="mg"?"在独立窗口使用咪咕，账号仅在官网生效":"在系统浏览器使用平台提供的其他登录方式，网页登录仅在官网生效");
+    if(kugou && webLoginAvailable(p)) {
+        official->setText("酷狗官网");
+        official->setToolTip("在酷狗官网使用其他登录方式，账号仅在官网生效");
+    }
     auto *retry=action("刷新二维码","soft");
     auto *cancel=action("取消");
 #ifdef QINGYIN_EMBEDDED
@@ -239,6 +244,18 @@ void Window::login(QString p,std::function<void()> after) {
     retry->setMinimumHeight(36);
     cancel->setMinimumHeight(36);
     hint->setText(p=="bd"?"波点账号需要波点 App 确认。播放需中国大陆网络。":"请核对账号及设备提示后再授权。");
+#endif
+#ifdef Q_OS_ANDROID
+    if(!television && !AppConfirmation::clientPackage(p).isEmpty()) {
+        auto *client=action(p=="kg"?"打开概念版":"打开 App","soft");
+        client->setAccessibleName("打开本机"+nameOf(p));
+        connect(client,&QPushButton::clicked,dialog,[=]{
+            if(AppConfirmation::launchClient(p))
+                state->setText("在官方 App 内完成登录或验证后，请返回轻音继续授权。");
+            else state->setText("无法启动"+nameOf(p)+"，请检查是否安装，或换用其他登录方式。");
+        });
+        actions->addWidget(client);
+    }
 #endif
     actions->addWidget(official);
     actions->addStretch();
@@ -264,12 +281,14 @@ void Window::login(QString p,std::function<void()> after) {
             state->setText("请在"+nameOf(p)+"确认后返回。未出现确认页可改用扫码。");
         } else {
             showCode->click();
-            state->setText("本机无法打开"+nameOf(p)+"，请用另一台设备上的"+nameOf(p)+"扫码。");
+            if(AppConfirmation::launchClient(p))
+                state->setText("仅打开了"+nameOf(p)+"，未能直达确认页。请用另一台设备扫码或换一种方式。");
+            else state->setText("本机无法打开"+nameOf(p)+"，请用另一台设备扫码。");
         }
     });
     connect(official,&QPushButton::clicked,dialog,[this,p,dialog]{
         dialog->reject();
-        if(p=="mg") {openSite(p);return;}
+        if(p=="mg" || ((p=="kg" || p=="kugou") && webLoginAvailable(p))) {openSite(p);return;}
         if(QDesktopServices::openUrl(QUrl(siteOf(p))))
             showNotice("网页登录仅在官网生效。轻音不会读取浏览器的账号。");
         else showNotice("无法打开系统浏览器。");
@@ -393,7 +412,7 @@ void Window::login(QString p,std::function<void()> after) {
                 if(!confirmation->package.isEmpty()) {
                     pic->hide();openApp->show();showCode->show();
                     showCode->setText(p=="bd"?"本机不装波点，用另一台设备扫码":"改用扫码");
-                    instructions->setText(p=="bd"?"当前无法直接用微信或 QQ 登录波点。可以在已登录波点的设备上确认。":
+                    instructions->setText(p=="bd"?"可先在波点 App 选择手机号、微信或 QQ 等可用方式登录，再回来确认。":
                         "在已登录的"+nameOf(p)+"里核对并确认本次请求。");
                     instructions->show();
                     state->setText("确认后请返回轻音。未出现确认页可改用扫码。");
@@ -410,7 +429,7 @@ void Window::login(QString p,std::function<void()> after) {
             if(sending) {
                 if(r["ok"].toBool() && r["sent"].toBool()) {
                     smsCooldown.insert(p,QDeadlineTimer(60000));
-                    state->setText("验证码已发送，请查看手机短信。");
+                    state->setText(p=="kg"?"已请求概念版登录，请查收酷狗短信。":"验证码已发送，请查看手机短信。");
                 } else {
                     if(r["code"]=="phone-invalid" || r["code"]=="verify" || r["code"]=="sms-failed")
                         smsCooldown.remove(p);
@@ -459,6 +478,10 @@ void Window::login(QString p,std::function<void()> after) {
 #ifdef QINGYIN_EMBEDDED
         // Bodian's public website is a download page and cannot log the user in.
         official->setVisible(p!="bd" && (!web || p=="mg"));
+#ifdef Q_OS_ANDROID
+        // On narrow screens the website remains available in the main menu.
+        if(!television && !sms && !web && width()<400) official->hide();
+#endif
 #else
         official->setVisible(!web || p=="mg");
 #endif
@@ -474,7 +497,9 @@ void Window::login(QString p,std::function<void()> after) {
                 steps=method.id=="web-qq"?"在 QQ 官网选择账号登录并授权哔哩哔哩。":
                       method.id=="web-wx"?"在微信授权页确认登录哔哩哔哩。":
                       "在哔哩哔哩官网选择短信登录。未注册的手机号可能自动注册。";
-            } else if(p=="wy") steps="请阅读网易云的登录协议，自行选择 QQ、微信或其他方式。";
+            } else if(p=="wy") steps=method.id=="web-sms"?
+                "在网易云官网选择手机号和验证码登录。请自行阅读协议并完成验证。":
+                "请阅读网易云的登录协议，自行选择 QQ、微信或其他方式。";
             else if(p=="tx") steps="在 QQ 音乐登录框点「账密登录」，也可以切换到微信。";
             else steps="在咪咕官网登录框选择短信、密码或 SIM 登录。";
 #ifdef Q_OS_ANDROID
@@ -487,7 +512,7 @@ void Window::login(QString p,std::function<void()> after) {
             state->setText("登录窗口将在 5 分钟后关闭。授权后轻音会验证账号。");
             launch->setFocus();
         } else if(sms) {
-            state->setText("请输入已绑定账号的手机号。");
+            state->setText(p=="kg"?"请使用绑定酷狗概念版的手机号。":"请输入已绑定账号的手机号。");
             updateSms();
             tick->start();
             phone->setFocus();

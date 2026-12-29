@@ -23,17 +23,20 @@ public:
         } else if(id=="mg") {
             domain="migu.cn";start="https://music.migu.cn/v5/";
             keys={"pacmtoken","pacmToken"};
+        } else if(id=="kg-site" || id=="kugou-site") {
+            domain="kugou.com";start="https://www.kugou.com/";
         } else if(id=="kw-site") {
             domain="kuwo.cn";start="https://www.kuwo.cn/";
         } else if(id=="mg-site") {
             domain="migu.cn";start="https://music.migu.cn/v5/";
         }
     }
-    bool siteOnly() const {return id=="kw-site" || id=="mg-site";}
+    bool siteOnly() const {return id=="kw-site" || id=="mg-site" || id=="kg-site" || id=="kugou-site";}
     QUrl entry() const {return QUrl(start);}
     bool acceptsMethod(const QString &method) const {
         if(start.isEmpty()) return false;
         if(method=="web") return true;
+        if(id=="wy") return method=="web-sms";
         return id=="bili" && (method=="web-sms" || method=="web-qq" || method=="web-wx");
     }
     // Use the site's own controls, only to open a login panel. Do not fill
@@ -48,6 +51,7 @@ public:
         } else if(id=="tx") selector="a.top_login__link";
         else if(id=="wy") selector=".m-tophead a.link";
         else if(id=="mg" || id=="mg-site") selector=".right-login .login";
+        else if(id=="kg-site" || id=="kugou-site") selector="div._login";
         else if(id=="kw-site") selector=".reg_text > span";
         if(selector.isEmpty()) return {};
         if(caption.isEmpty()) caption="登录";
@@ -71,11 +75,20 @@ public:
                 const other=find('a','选择其他登录模式');
                 if (!other) return setTimeout(show,200);
                 other.click();
+                if ('%5'==='web-sms') {
+                  let tries=0;
+                  const phone=()=>{
+                    const tab=find('a,button[type=button]','手机号登录');
+                    if (tab && !tab.closest('form')) tab.click();
+                    else if (++tries<16) setTimeout(phone,200);
+                  };
+                  phone();
+                }
               }
             };
             show();
           })();
-        )JS").arg(entry().host(),entry().path(),selector,caption);
+        )JS").arg(entry().host(),entry().path(),selector,caption,method);
     }
     bool permits(const QUrl &url) const {
         if(!url.isValid() || url.scheme()!="https" || !url.userInfo().isEmpty() || url.port(443)!=443 || domain.isEmpty()) return false;

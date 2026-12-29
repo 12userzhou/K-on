@@ -343,9 +343,9 @@ QString siteOf(const QString &id) {
 }
 bool webLoginAvailable(const QString &id) {
 #ifdef Q_OS_ANDROID
-    return id=="bili" || id=="wy" || id=="tx" || id=="mg";
+    return id=="bili" || id=="wy" || id=="tx" || id=="mg" || id=="kw" || id=="kg" || id=="kugou";
 #elif defined(QINGYIN_WEB_LOGIN)
-    if(id=="bili" || id=="wy" || id=="tx" || id=="mg" || id=="kw")
+    if(id=="bili" || id=="wy" || id=="tx" || id=="mg" || id=="kw" || id=="kg" || id=="kugou")
         return QFileInfo(QCoreApplication::applicationDirPath()+"/qingyin-login").isExecutable();
 #else
     Q_UNUSED(id);

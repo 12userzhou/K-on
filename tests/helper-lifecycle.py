@@ -61,7 +61,7 @@ def check(helper, provider, method):
 
 if __name__ == '__main__':
     binary = Path(sys.argv[1]).resolve()
-    for provider, method in [('bili','web-qq'), ('kw-site','web'), ('mg-site','web')]:
+    for provider, method in [('bili','web-qq'), ('kw-site','web'), ('kg-site','web'), ('wy','web-sms'), ('mg-site','web')]:
         check(binary,provider,method)
     for provider, method in [('invalid','web'), ('mg-site','web-qq'), ('bili','unknown')]:
         run = subprocess.run([binary,provider,method], capture_output=True, timeout=5)

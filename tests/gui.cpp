@@ -527,6 +527,10 @@ private slots:
         QVERIFY(bili.session()["cookie"].toString().contains("SESSDATA=new"));
         QVERIFY(bili.update("bilibili.com","SESSDATA","",true));
         QVERIFY(bili.session().isEmpty());
+        WebSession wy("wy");
+        QVERIFY(wy.acceptsMethod("web-sms"));
+        QVERIFY(wy.panelScript("web-sms").contains("手机号登录"));
+        QVERIFY(!wy.acceptsMethod("sms"));
         WebSession tx("tx");
         QVERIFY(!tx.acceptsMethod("web-qq"));
         QVERIFY(!tx.update(".qq.com","uin","9"));
@@ -541,7 +545,7 @@ private slots:
         WebSession none("unknown");
         QVERIFY(none.entry().isEmpty());
         QVERIFY(none.session().isEmpty());
-        for(const auto &id:QStringList{"kw-site","mg-site"}) {
+        for(const auto &id:QStringList{"kw-site","mg-site","kg-site","kugou-site"}) {
             WebSession site(id);
             QVERIFY(site.siteOnly() && site.permits(site.entry()));
             QVERIFY(!site.update(site.entry().host(),"pacmtoken","dummy"));
@@ -611,6 +615,11 @@ private slots:
             w.login(p);
             auto b=buttons();
             QVERIFY(b.contains("sms") && b.contains("qr"));
+            if(p=="wy" && webLoginAvailable(p)) {
+                QVERIFY(b.contains("web-sms") && b.contains("web"));
+                b["web-sms"]->click();
+                QVERIFY(!w.loginJob);
+            }
             if(p!="wy") {
                 QVERIFY(b.contains("qq") && b["sms"]->isChecked() && !w.loginJob);
                 b["qq"]->click();
@@ -620,7 +629,12 @@ private slots:
             b["sms"]->click();
             QTRY_VERIFY(w.bridge.findChildren<QProcess *>().isEmpty());
             QVERIFY(!w.loginJob);
-            if(p=="kg") screenshot(*w.loginDialog,"login-sms");
+            auto *origin=w.loginDialog->findChild<QLabel *>("smsOrigin");
+            QCOMPARE(origin!=nullptr,p=="kg");
+            if(p=="kg") {
+                QVERIFY(origin->isVisible() && origin->text().contains("「酷狗音乐」"));
+                screenshot(*w.loginDialog,"login-sms");
+            }
             auto inputs=w.loginDialog->findChildren<QLineEdit *>();
             QCOMPARE(inputs.size(),3);
             auto *phone=inputs.first(), *code=inputs.at(1);

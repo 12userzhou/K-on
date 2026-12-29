@@ -115,6 +115,11 @@ def check_android(path, signer, abi):
     manifest = subprocess.check_output([android_tool("aapt"), "dump", "xmltree", path, "AndroidManifest.xml"],
                                        encoding="utf-8")
     components = re.split(r"^\s*E: ", manifest, flags=re.M)
+    clients = {re.search(r'android:name\([^)]*\)="([^"]+)"', c)[1]
+               for c in components if c.startswith("package ") and "android:name(" in c}
+    require({"com.kugou.android.lite", "com.kugou.android", "cn.wenyu.bodian", "com.netease.cloudmusic",
+             "com.tencent.qqmusic", "tv.danmaku.bili", "cmccwm.mobilemusic", "cn.kuwo.player"} <= clients,
+            "Official music clients must be visible to the launcher")
     require(any(c.startswith("application ") and
                 re.search(r"android:allowBackup\([^)]*\)=\(type 0x12\)0x0\b", c) for c in components),
             "Android application data must not be backed up")

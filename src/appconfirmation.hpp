@@ -12,10 +12,35 @@
 struct AppConfirmation {
     QString package;
     QUrl url;
+    static QString clientPackage(const QString &provider) {
+        if(provider=="kg") return "com.kugou.android.lite";
+        if(provider=="kugou") return "com.kugou.android";
+        if(provider=="bd") return "cn.wenyu.bodian";
+        if(provider=="wy") return "com.netease.cloudmusic";
+        if(provider=="tx") return "com.tencent.qqmusic";
+        if(provider=="bili") return "tv.danmaku.bili";
+        if(provider=="mg") return "cmccwm.mobilemusic";
+        if(provider=="kw") return "cn.kuwo.player";
+        return {};
+    }
+    // Launch the normal front door without sending an approval URL or user input.
+    static bool launchClient(const QString &provider) {
+#ifdef Q_OS_ANDROID
+        const auto pkg=clientPackage(provider);
+        if(pkg.isEmpty() || !QNativeInterface::QAndroidApplication::isActivityContext()) return false;
+        const auto context=QNativeInterface::QAndroidApplication::context();
+        const auto target=QJniObject::fromString(pkg);
+        return QJniObject::callStaticMethod<jboolean>("org/qingyin/player/PlatformLogin","launchClient",
+            "(Landroid/content/Context;Ljava/lang/String;)Z",context.object(),target.object());
+#else
+        Q_UNUSED(provider);
+        return false;
+#endif
+    }
     static AppConfirmation parse(const QString &provider,const QString &text) {
         const QUrl url(text,QUrl::StrictMode);
         if(text.size()>2048 || !url.isValid() || url.scheme()!="https" || url.hasFragment() ||
-           !url.userInfo().isEmpty() || url.port()!=-1) return {};
+           url.authority().contains('@') || url.port()!=-1) return {};
         const auto host=url.host(),path=url.path();
         const QUrlQuery query(url);
         auto key=[&](const QString &name) {
@@ -29,13 +54,13 @@ struct AppConfirmation {
             // The same app route used by the official Bodian download page.
             QUrl deep("bodian.kuwo.cn://play");
             deep.setQuery(query);
-            return {"cn.wenyu.bodian",deep};
+            return {clientPackage(provider),deep};
         }
         if(provider=="wy" && host=="music.163.com" && path=="/login" && count==1 && key("codekey"))
-            return {"com.netease.cloudmusic",url};
+            return {clientPackage(provider),url};
         if((provider=="kg" || provider=="kugou") && host=="h5.kugou.com" &&
            path=="/apps/loginQRCode/html/index.html" && count==1 && key("qrcode"))
-            return {provider=="kg"?"com.kugou.android.lite":"com.kugou.android",url};
+            return {clientPackage(provider),url};
         if(provider=="bili" && key("qrcode_key") &&
            ((host=="passport.bilibili.com" && path=="/h5-app/passport/login/scan") ||
             (host=="account.bilibili.com" && path=="/h5/account-h5/auth/scan-web"))) {
@@ -47,7 +72,7 @@ struct AppConfirmation {
             auto limited=query;
             limited.removeAllQueryItems("callback");
             clean.setQuery(limited);
-            return {"tv.danmaku.bili",clean};
+            return {clientPackage(provider),clean};
         }
         return {};
     }

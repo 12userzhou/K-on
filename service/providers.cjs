@@ -105,8 +105,17 @@ async function bodian(q, send, makeApi, wait, appLogin) {
 }
 
 function kgClient(lite=true,qqLogin=false) {
+  const previous=process.env.platform;
   process.env.platform=lite?'lite':'';
   const {fromSdk,sdk}=require('./kg-bindings.cjs').bindings();
+  const edition=fromSdk('./util');
+  // The SDK caches the edition on import but reads the environment again
+  // for each request. Never send a code with mismatched edition parameters.
+  if (edition.isLite!==lite) {
+    if (previous===undefined) delete process.env.platform;
+    else process.env.platform=previous;
+    throw new Failure('edition-mismatch');
+  }
   // v1.6.3's captcha_sent passes {mid} to createRequest, which only reads
   // KUGOU_API_MID. Keep the original module and supply the expected key.
   const captcha=fromSdk('./module/captcha_sent');
@@ -137,6 +146,9 @@ function kgClient(lite=true,qqLogin=false) {
     const host = new URL(config.baseURL);
     if (!host.hostname.endsWith('.kugou.com') || host.port || host.username || host.password
         || !/^\/(?!\/)/.test(config.url)) throw new Failure('invalid');
+    if (['/v7/send_mobile_code','/v7/login_by_verifycode'].includes(config.url) &&
+        (config.params?.appid!==edition.appid || config.params?.clientver!==edition.clientver))
+      throw new Failure('edition-mismatch');
     if(host.hostname==='login.user.kugou.com') {
       // The legacy SMS and session refresh modules name an HTTP-only backend.
       // Use the same TLS gateway and login route as the SDK's QQ exchange.
@@ -152,7 +164,7 @@ function kgClient(lite=true,qqLogin=false) {
     return config;
   });
   axios.interceptors.response.use(r => {
-    if (r.headers['ssa-code']) throw new Failure('verify');
+    if (r.headers['ssa-code'] || r.headers['SSA-CODE']) throw new Failure('verify');
     return r;
   });
   return {sdk,mid:fromSdk('./util').calculateMid};
@@ -203,8 +215,9 @@ async function kugou(q,send,client,wait,appLogin,request) {
   async function call(method,args={}) {
     try {
       const {body}=await sdk[method]({...args,cookie:{...c,...args.cookie},timestamp:Date.now()});
+      if (body?.ssaCode || body?.ssa_code || body?.data?.ssaCode) throw new Failure('verify');
       if (!body || body.status===0 || body.status==='0' || Number(body.error_code ?? body.errcode)>0) throw {body};
-      if (method==='captcha_sent' && +body.status!==1 && ![0,'0'].includes(body.error_code))
+      if (method==='captcha_sent' && +body.status!==1 && !(body.status==null && [0,'0'].includes(body.error_code)))
         throw new Failure('sms-failed');
       return body.data ?? body;
     } catch(e) {
