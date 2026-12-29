@@ -249,6 +249,10 @@ class RemoteNavigation final:public QObject {
                 editing.clear();highlight();
                 return true;
             }
+            if(top==player && player->loginDialog && !player->loginDialog->isWindow()) {
+                player->loginDialog->reject();
+                return true;
+            }
             if(auto *dialog=qobject_cast<QDialog *>(top)) {dialog->reject();return true;}
             return false; // Window handles lyrics, history and background playback.
         }

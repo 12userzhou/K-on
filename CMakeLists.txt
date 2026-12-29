@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(qingyin VERSION 1.2.0 LANGUAGES CXX)
+project(qingyin VERSION 1.2.1 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
@@ -24,8 +24,7 @@ endif()
 cmake_dependent_option(QINGYIN_MPRIS "Linux desktop media controls" ON "linux_desktop;NOT QINGYIN_LOCAL_ONLY;NOT QINGYIN_EMBEDDED" OFF)
 cmake_dependent_option(QINGYIN_KEYRING "Optional Secret Service persistence" ON "linux_desktop;NOT QINGYIN_LOCAL_ONLY;NOT QINGYIN_EMBEDDED" OFF)
 cmake_dependent_option(QINGYIN_WEB_LOGIN "On-demand official sign-in window" ON "linux_desktop;NOT QINGYIN_LOCAL_ONLY;NOT QINGYIN_EMBEDDED" OFF)
-if(ANDROID)
-    # Use the platform-specific Keystore backend for opt-in login persistence.
+if((mobile OR WIN32) AND NOT QINGYIN_LOCAL_ONLY)
     set(QINGYIN_KEYRING ON)
 endif()
 message(STATUS "K-on ${CMAKE_SYSTEM_NAME} local-only=${QINGYIN_LOCAL_ONLY} MPRIS=${QINGYIN_MPRIS} keyring=${QINGYIN_KEYRING} web-login=${QINGYIN_WEB_LOGIN}")
@@ -35,7 +34,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "OHOS")
     # Qt's native OHOS file dialog, multimedia plugin and HAP deployment.
     set(qt_min_version 6.12)
 elseif(ANDROID)
-    set(qt_min_version 6.10)
+    set(qt_min_version 6.12.1)
 endif()
 find_package(Qt6 ${qt_min_version} REQUIRED COMPONENTS Widgets Multimedia Svg)
 if(MSVC)
@@ -77,12 +76,14 @@ if(ANDROID)
     string(APPEND gradle "\nandroid.packaging.jniLibs.keepDebugSymbols.add('**/libavformat.so')\n")
     file(CONFIGURE OUTPUT "${apk_template}/build.gradle" CONTENT "${gradle}" @ONLY)
     set_target_properties(qingyin PROPERTIES QT_ANDROID_PACKAGE_NAME "org.qingyin.player"
-        QT_ANDROID_VERSION_CODE 3
+        QT_ANDROID_VERSION_CODE 4
         QT_ANDROID_APP_NAME "轻音" QT_ANDROID_VERSION_NAME "${PROJECT_VERSION}"
         QT_ANDROID_COMPILE_SDK_VERSION 36 QT_ANDROID_TARGET_SDK_VERSION 36
         QT_ANDROID_SDK_BUILD_TOOLS_REVISION "36.0.0"
         QT_ANDROID_PACKAGE_SOURCE_DIR "${apk_template}")
 elseif(CMAKE_SYSTEM_NAME STREQUAL "OHOS")
+    target_sources(player_core PRIVATE src/harmonyplayback.cpp)
+    target_link_libraries(player_core PRIVATE ace_napi.z)
     # Keep Qt's matching ArkTS runtime and use a launcher-only module. The
     # generic template advertises file sharing and adds all Qt permissions.
     set(qt_hap_template "${QT6_INSTALL_PREFIX}/${QT6_INSTALL_DATA}/src/harmonyos/templates")
@@ -96,9 +97,9 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "OHOS")
         QT_HARMONYOS_APP_BUNDLE_NAME "org.qingyin.player"
         QT_HARMONYOS_APP_NAME "qingyin" QT_HARMONYOS_APP_LABEL "轻音"
         QT_HARMONYOS_APP_VENDOR "K-on"
-        QT_HARMONYOS_APP_ICON "${CMAKE_CURRENT_SOURCE_DIR}/assets/qingyin.svg"
+        QT_HARMONYOS_APP_ICON "${CMAKE_CURRENT_SOURCE_DIR}/harmonyos/qingyin.png"
         QT_HARMONYOS_APP_VERSION_NAME "${PROJECT_VERSION}"
-        QT_HARMONYOS_APP_VERSION_CODE 10200)
+        QT_HARMONYOS_APP_VERSION_CODE 10201)
 endif()
 if(QINGYIN_MPRIS)
     find_package(Qt6 REQUIRED COMPONENTS DBus)
@@ -108,6 +109,14 @@ if(QINGYIN_MPRIS)
 endif()
 if(QINGYIN_KEYRING)
     target_compile_definitions(player_ui PUBLIC QINGYIN_KEYRING)
+    if(WIN32 OR CMAKE_SYSTEM_NAME STREQUAL "OHOS")
+        target_sources(player_ui PRIVATE src/nativekeyring.cpp)
+        if(WIN32)
+            target_link_libraries(player_ui PRIVATE crypt32)
+        else()
+            target_link_libraries(player_ui PRIVATE asset_ndk.z)
+        endif()
+    endif()
 endif()
 if(QINGYIN_LOCAL_ONLY OR QINGYIN_EMBEDDED)
     target_compile_definitions(player_ui PUBLIC QINGYIN_COMPACT)

@@ -140,6 +140,10 @@ QVBoxLayout *dialogBody(QDialog *dialog,QSize preferred) {
     frame->addWidget(scroll);
     QScroller::grabGesture(scroll->viewport(),QScroller::TouchGesture);
     const auto fit=[dialog,preferred] {
+        if(!dialog->isWindow() && dialog->parentWidget()) {
+            dialog->setGeometry(dialog->parentWidget()->rect());
+            return;
+        }
         auto available=dialog->screen()->availableGeometry().size();
         if(dialog->parentWidget()) available=available.boundedTo(dialog->parentWidget()->size());
         dialog->resize(preferred.boundedTo(available));

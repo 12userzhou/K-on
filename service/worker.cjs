@@ -15,7 +15,7 @@ async function main() {
     }
     let request;
     try { request=JSON.parse(raw); } catch { throw {code:'invalid'}; }
-    const data=request?.op==='spotify-login'
+    const data=['spotify-login','spotify-refresh'].includes(request?.op)
       ? await require('./spotify.cjs').signIn(request,send)
       : await require('./providers.cjs').run(request,send);
     finish({ok:true,...data});

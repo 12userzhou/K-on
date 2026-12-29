@@ -6,6 +6,8 @@
 int main(int argc,char **argv) {
     prepareDesktop();
     QApplication app(argc,argv);
+    QCoreApplication::setOrganizationName("qingyin");
+    QCoreApplication::setApplicationName("qingyin");
     QApplication::setApplicationDisplayName("轻音");
     QApplication::setStyle("Fusion");
     QApplication::setWindowIcon(QIcon(":/qingyin.svg"));

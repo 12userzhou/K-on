@@ -67,7 +67,7 @@ test('PKCE consent, rejection of mismatched callbacks, one-use grant and minimal
   }
   assert.equal(calls.length,0);
   assert.equal(await callback({code:'sample-code'}),200);
-  assert.deepEqual(await result,{name:'模拟账号',expiresIn:3600});
+  assert.deepEqual(await result,{name:'模拟账号',expiresIn:3600,session:{clientId:request.clientId,refresh:'unused'}});
   assert.equal(calls.length,2);
   const [first,second]=calls;
   assert.equal(first.url,'https://accounts.spotify.com/api/token');
@@ -94,7 +94,7 @@ test('distinct browser requests, no display name, explicit denial and timeout',a
   assert.notEqual(a.state,b.state);
   assert.notEqual(a.params.get('code_challenge'),b.params.get('code_challenge'));
   assert.equal(await a.callback({code:'sample-code'}),200);
-  assert.deepEqual(await a.result,{name:'Spotify 用户',expiresIn:42});
+  assert.deepEqual(await a.result,{name:'Spotify 用户',expiresIn:42,session:{clientId:request.clientId,refresh:'unused'}});
   const denied=assert.rejects(b.result,{code:'spotify-denied'});
   assert.equal(await b.callback({error:'access_denied'}),200);
   await denied;
@@ -131,4 +131,25 @@ test('busy port, invalid input, and worker output isolation',async t=>{
   assert.equal(worker.status,0);
   assert.equal(worker.stderr,'');
   assert.deepEqual(JSON.parse(worker.stdout),{ok:false,code:'invalid',number:''});
+});
+
+test('renew privately without opening a browser, rotate or retain the grant',async()=>{
+  const query={...request,op:'spotify-refresh',refresh:'old'};
+  for(const refresh_token of ['new',undefined]) {
+    const calls=[];
+    const fetcher=async(url,options)=>{
+      calls.push(options);
+      return Response.json(calls.length===1?{...token,refresh_token}:profile);
+    };
+    const result=await signIn(query,()=>assert.fail('unexpected browser event'),{fetcher});
+    assert.deepEqual(Object.fromEntries(calls[0].body),{
+      client_id:request.clientId,grant_type:'refresh_token',refresh_token:'old'});
+    assert.deepEqual(result,{name:'模拟账号',expiresIn:3600,
+      session:{clientId:request.clientId,refresh:refresh_token??'old'}});
+    assert.equal(calls.length,2);
+  }
+  for(const refresh of ['',null,{},'invalid value','x'.repeat(8193)])
+    await assert.rejects(signIn({...query,refresh},()=>{}),{code:'invalid'});
+  await assert.rejects(signIn(query,()=>{},{fetcher:async()=>new Response('',{status:400})}),
+                       {code:'spotify-grant'});
 });

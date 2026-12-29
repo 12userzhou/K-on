@@ -25,4 +25,8 @@ private:
     bool launched=false;
     void reset(const QString &message={});
     void authorize();
+    void signedIn(const Obj &response);
+    void renew();
+    void signOut();
+    Obj session;
 };

@@ -18,11 +18,35 @@ deploy="$QT_HOST_PATH/bin/harmonydeployqt"
 if [[ ! -x "$deploy" ]]; then deploy=$(command -v harmonydeployqt); fi
 "$deploy" --input "$build/qingyin-harmony-deployment-settings.json" --output "$build/hap" --release --no-build
 (
+    cp harmonyos/Playback.ets "$build/hap/entry/src/main/ets/qability/"
+    for media in AppScope/resources/base/media/app_icon.png entry/src/main/resources/base/media/{startIcon,foreground,background}.png; do
+        cp harmonyos/qingyin.png "$build/hap/$media"
+    done
     cd "$build/hap"
     # Qt writes the default launcher name into every locale during deployment.
     python3 - <<'PY'
 import json
 from pathlib import Path
+
+ability = Path("entry/src/main/ets/qability/QAbility.ets")
+source = ability.read_text()
+if "updatePlayback(" not in source:
+    if source.count("  onCreate(") != 1 or source.count("return qpa.handleAbilityOnDestroy(this);") != 1:
+        raise SystemExit("Unexpected Qt ability template")
+    source = "import { Playback } from './Playback';\n" + source.replace("  onCreate(", """
+  private playback: Playback = new Playback();
+
+  updatePlayback(state: string, title: string, command: (action: string) => void): void {
+    this.playback.update(this.context, state, title, command);
+  }
+
+  onCreate(""").replace("return qpa.handleAbilityOnDestroy(this);",
+                       "return this.playback.close(this.context).then(() => qpa.handleAbilityOnDestroy(this));")
+    ability.write_text(source)
+
+# Remove the previous SVG with the same resource ID on incremental builds.
+for scope in ("AppScope", "entry/src/main"):
+    (Path(scope) / "resources/base/media/qingyin.svg").unlink(missing_ok=True)
 
 for root, key in (("AppScope", "app_name"), ("entry/src/main", "QAbility_label")):
     resources = Path(root) / "resources"

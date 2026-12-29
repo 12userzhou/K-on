@@ -42,7 +42,7 @@ void Bridge::keyring(QString action,QString provider,const Obj &auth,Reply reply
     const auto result=std::make_shared<Obj>();
     auto *job=QThread::create([action,provider,auth,result]{
         *result=accessLogin(action,provider,auth);
-        if(action!="clear" && !(*result)["ok"].toBool())
+        if(action=="store" && !(*result)["ok"].toBool())
             accessLogin("clear",provider,{});
     });
     job->setParent(this);

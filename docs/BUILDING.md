@@ -84,7 +84,7 @@ Windows 工作流还会解压最终的 ZIP，在独立步骤中使用包内的 Q
 
 ## Android 手机、平板与电视
 
-示例使用 Linux 主机、JDK 21、Android SDK 平台 36、Build Tools 36.0.0、NDK 27.2.12479018、Qt 6.10.3 的 Linux 和 Android 套件。配置好 `JAVA_HOME`、`ANDROID_HOME` 和 `PATH`。Qt Android 需包含 Svg、Multimedia、ShaderTools，主机 Qt 需包含 ShaderTools。按目标设备选择一行，把下方的 `abi` 和 `kit` 改成对应值。
+示例使用 Linux 主机、JDK 21、Android SDK 平台 36、Build Tools 36.0.0、NDK 27.2.12479018、Qt 6.12.1 的 Linux 和 Android 套件。配置好 `JAVA_HOME`、`ANDROID_HOME` 和 `PATH`。Qt Android 需包含 Svg、Multimedia、ShaderTools，主机 Qt 需包含 ShaderTools。按目标设备选择一行，把下方的 `abi` 和 `kit` 改成对应值。
 
 | 设备 | abi | kit |
 | --- | --- | --- |
@@ -96,12 +96,12 @@ Windows 工作流还会解压最终的 ZIP，在独立步骤中使用包内的 Q
 ```bash
 export ANDROID_SDK_ROOT="$ANDROID_HOME"
 export ANDROID_NDK_ROOT="$ANDROID_HOME/ndk/27.2.12479018"
-qt="$HOME/Qt/6.10.3"
+qt="$HOME/Qt/6.12.1"
 abi=arm64-v8a
 kit=android_arm64_v8a
 build="build-android-$abi"
 bash ci/android-tls.sh "$abi"
-# 部分 Qt 6.10.3 的 ARMv7 安装包缺少执行权限
+# 部分 Qt 6.12.1 的 ARMv7 安装包缺少执行权限
 test -x "$qt/$kit/bin/qt-cmake" || chmod u+x "$qt/$kit/bin/qt-cmake"
 "$qt/$kit/bin/qt-cmake" -S . -B "$build" -G Ninja \
   -DQT_HOST_PATH="$qt/gcc_64" -DANDROID_SDK_ROOT="$ANDROID_SDK_ROOT" \
@@ -157,7 +157,7 @@ python3 tests/android_playback.py emulator-5554 --prepare-tv
 安装请到 [Releases](https://github.com/12userzhou/K-on/releases/latest) 下载签名版 APK。轻音的 Android 包名为 `org.qingyin.player`，正式版签名证书的 SHA-256 指纹为 `091b2e437a9719ae18b71a443e6d88c4d90e3d3a29d9a4c94e1d642e887b5623`。可用以下命令核对下载的 APK，替换文件名即可。
 
 ```bash
-python3 tests/mobile.py --abi arm64-v8a --signer-sha256 091b2e437a9719ae18b71a443e6d88c4d90e3d3a29d9a4c94e1d642e887b5623 K-on-1.2.0-android-arm64.apk
+python3 tests/mobile.py --abi arm64-v8a --signer-sha256 091b2e437a9719ae18b71a443e6d88c4d90e3d3a29d9a4c94e1d642e887b5623 K-on-1.2.1-android-arm64.apk
 ```
 
 验证其他架构时同步调整 `--abi` 和文件名。发布者应先核对构建提交和制品摘要，再运行未签名包检查。测试会检查 ZIP 对齐和所有原生库的 ELF 加载段。打包时保留 Qt 自带的 `libavformat.so`，以避免 NDK 27 的二次剥离破坏段对齐。使用受控环境中的发布密钥签名，密码由工具交互读取。

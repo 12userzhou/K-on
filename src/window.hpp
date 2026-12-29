@@ -37,6 +37,9 @@ class Window final : public QWidget {
 public:
     explicit Window(QWidget *parent=nullptr);
     ~Window() override;
+#ifdef Q_OS_HARMONY
+    void setupHarmonyPlayback();
+#endif
     bool openFiles(const QStringList &paths, bool start=true);
     void raisePlayer();
 #ifdef QINGYIN_DESKTOP

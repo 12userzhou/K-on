@@ -100,7 +100,7 @@ def check_android(path, signer, abi):
         if name == "PlaybackService":
             require(re.search(r"android:foregroundServiceType\([^)]*\)=\(type 0x1[01]\)0x2\b", matches[0]),
                     "Android playback service must use only the mediaPlayback type")
-    require("versionCode='3' versionName='1.2.0'" in result, "Unexpected Android version")
+    require("versionCode='4' versionName='1.2.1'" in result, "Unexpected Android version")
     return {"libssl_3.so", "libcrypto_3.so"} | {
         f"lib{lib}_{abi}.so" for lib in ("qingyin", "Qt6Widgets", "Qt6Multimedia", "Qt6Network",
                                         "plugins_platforms_qtforandroid", "plugins_multimedia_ffmpegmediaplugin",
@@ -115,9 +115,15 @@ def check_harmony(archive):
     require("轻音".encode() in resources and b"K-on" in resources,
             "Missing Chinese or English HarmonyOS app name")
     module = manifest["module"]
-    require(module.get("requestPermissions") == [{"name": "ohos.permission.INTERNET"}],
+    require(module.get("requestPermissions") == [{"name": "ohos.permission.INTERNET"}, {"name": "ohos.permission.KEEP_BACKGROUND_RUNNING"}],
             "Unexpected HarmonyOS permissions")
-    require(manifest["app"].get("versionCode") == 10200 and manifest["app"].get("versionName") == "1.2.0",
+    ability = next(a for a in module["abilities"] if a["name"] == "QAbility")
+    require(ability.get("backgroundModes") == ["audioPlayback"], "Missing audio background mode")
+    require(ability.get("icon") == manifest["app"].get("icon") == "$media:qingyin", "Wrong launcher icon")
+    icon = (Path(__file__).resolve().parents[1] / "harmonyos/qingyin.png").read_bytes()
+    for name in ("app_icon", "startIcon", "qingyin", "foreground", "background"):
+        require(archive.read(f"resources/base/media/{name}.png") == icon, f"Unexpected {name} artwork")
+    require(manifest["app"].get("versionCode") == 10201 and manifest["app"].get("versionName") == "1.2.1",
             "Unexpected HarmonyOS version")
     require(module.get("mainElement") == "QAbility" and "ets/modules.abc" in archive.namelist(),
             "Missing HarmonyOS entry point")
@@ -163,6 +169,9 @@ def check(path, signer=None, abi="arm64-v8a"):
                 header = binary[:20]
                 require(f"/{abi}/" in name and header[:6] == b"\x7fELF" + bytes([elf_class, 1]) and
                         int.from_bytes(header[18:20], "little") == machine, f"Wrong CPU architecture in {name}")
+                if "plugins_platforms_qtforandroid" in name:
+                    require(b"Failed to acquire deadlock protector for QAndroidPlatformOpenGLWindow::eglSurface" not in binary,
+                            "Qt Android window backend still has the fatal EGL lock path")
                 if path.suffix == ".apk":
                     check_android_elf(binary, name, min_align)
     status = "verified signed" if signer is not None else "unsigned"

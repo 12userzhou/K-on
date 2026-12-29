@@ -495,7 +495,7 @@ Bridge::Bridge(QObject *parent):QObject(parent) {
 Bridge::~Bridge() {
     const auto jobs=findChildren<RequestJob *>(Qt::FindDirectChildrenOnly);
     for(auto *job:jobs) job->cancel();
-    // Wait for pending opt-in Keystore operations as well, especially logout.
+    // Wait for pending secure storage operations as well, especially logout.
     for(auto *thread:findChildren<QThread *>(Qt::FindDirectChildrenOnly)) thread->wait();
 }
 RequestJob *Bridge::request(Obj query,Reply reply) {

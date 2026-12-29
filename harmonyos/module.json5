@@ -20,7 +20,7 @@
         "startWindowIcon": "$media:qingyin",
         "startWindowBackground": "$color:start_window_background",
         "exported": true,
-        "isolationProcess": true,
+        "backgroundModes": ["audioPlayback"],
         "skills": [
           {
             "entities": ["entity.system.home"],
@@ -29,6 +29,6 @@
         ]
       }
     ],
-    "requestPermissions": [{"name":"ohos.permission.INTERNET"}]
+    "requestPermissions": [{"name":"ohos.permission.INTERNET"}, {"name":"ohos.permission.KEEP_BACKGROUND_RUNNING"}]
   }
 }

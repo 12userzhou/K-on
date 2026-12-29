@@ -1,7 +1,7 @@
 #include "window.hpp"
 #include "appconfirmation.hpp"
+#include <QApplication>
 #include <QButtonGroup>
-#include <QCheckBox>
 #include <QDesktopServices>
 #include <QFrame>
 #include <QHBoxLayout>
@@ -87,7 +87,18 @@ void Window::login(QString p,std::function<void()> after) {
     loginDialog=dialog;
     dialog->setAttribute(Qt::WA_DeleteOnClose);
     dialog->setWindowTitle(nameOf(p)+" · 登录");
+#ifdef QINGYIN_EMBEDDED
+    // Keep normal touch login on the existing surface. A transfer wizard or
+    // a TV still needs a separate modal focus scope.
+    const bool inlineLogin=!television && !QApplication::activeModalWidget();
+    if(inlineLogin) {
+        dialog->setWindowFlags(Qt::Widget);
+        dialog->setAutoFillBackground(true);
+        dialog->setObjectName("inlineLogin");
+    } else dialog->setWindowModality(Qt::WindowModal);
+#else
     dialog->setWindowModality(Qt::WindowModal);
+#endif
     auto *lay=dialogBody(dialog,{424,533});
     lay->setSpacing(10);
 #ifndef QINGYIN_EMBEDDED
@@ -212,15 +223,10 @@ void Window::login(QString p,std::function<void()> after) {
     auto *hint=message(p=="bd"?"波点播放需中国大陆网络。请在手机上核对账号。":
                              "请核对手机上的账号和设备提示，再确认登录。","muted");
     lay->addWidget(hint);
-    auto *remember=new QCheckBox("记住登录（使用系统密钥环）");
-#ifdef Q_OS_ANDROID
-    remember->setText(television?"记住登录（共用电视勿选）":"记住登录（仅此设备）");
-    remember->setMinimumHeight(36);
-    remember->setAccessibleDescription("使用 Android 密钥库加密保存，其他使用此设备的人也能打开你的账号。");
-#endif
-    lay->addWidget(remember,0,Qt::AlignHCenter);
-#ifndef QINGYIN_KEYRING
-    remember->hide();
+#ifdef QINGYIN_KEYRING
+    lay->addWidget(message("登录后自动保存在此设备，退出账号时清除。不会保存密码或短信验证码。","muted"));
+#else
+    lay->addWidget(message("此构建未启用系统安全存储，退出后需重新登录。","muted"));
 #endif
     auto *actions=new QHBoxLayout;
     auto *official=action(p=="mg"?"使用官网窗口":"浏览器打开官网 ↗");
@@ -299,14 +305,12 @@ void Window::login(QString p,std::function<void()> after) {
     connect(manualId,&QLineEdit::returnPressed,submit,&QPushButton::click);
     connect(code,&QLineEdit::textChanged,dialog,updateSms);
 
-    const auto accept=[this,p,dialog,remember,after](const Obj &auth,const QString &method){
+    const auto accept=[this,p,dialog,after](const Obj &auth,const QString &method){
         settings.setValue(p+"/method",method);
         expiredAccounts.remove(p);
         accounts.insert(p,auth);
 #ifdef QINGYIN_KEYRING
-        if(remember->isChecked()) saveAuth(p,auth);
-#else
-        Q_UNUSED(remember);
+        saveAuth(p,auth);
 #endif
         dialog->accept();
         updateAccount();
@@ -502,5 +506,16 @@ void Window::login(QString p,std::function<void()> after) {
     connect(phone,&QLineEdit::returnPressed,code,[code]{code->setFocus();});
     connect(code,&QLineEdit::returnPressed,submit,&QPushButton::click);
     group->button(initial)->setChecked(true);
+#ifdef QINGYIN_EMBEDDED
+    if(inlineLogin) {
+        this->pages->setEnabled(false);
+        dialog->setGeometry(rect());
+        dialog->raise();
+        connect(dialog,&QDialog::finished,this,[this]{
+            this->pages->setEnabled(true);
+            loginButton->setFocus();
+        });
+    }
+#endif
     dialog->show();
 }

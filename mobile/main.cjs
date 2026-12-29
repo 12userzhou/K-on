@@ -9,7 +9,7 @@ async function grant(clientId) {
 globalThis.startRequest=async q=>{
   try {
     runtime.setup(q.provider);
-    const data=q.op==='spotify-login'?await require('../service/spotify.cjs').signIn(q,send,{grant}):
+    const data=['spotify-login','spotify-refresh'].includes(q.op)?await require('../service/spotify.cjs').signIn(q,send,{grant}):
       await require('../service/providers.cjs').run(q,send,{appLogin:true});
     send({ok:true,...data});
   } catch(e) {

@@ -82,6 +82,9 @@ class GuiTests final : public QObject {
         else browserOpens=-100;
     }
     void simulate(Window &w) {
+#if defined(QINGYIN_KEYRING) && !defined(Q_OS_WIN)
+        w.bridge.keyringProgram="/bin/true";
+#endif
         w.bridge.workerPath=fixture;
         w.bridge.nodeProgram=testNode();
         w.show();
@@ -648,6 +651,7 @@ private slots:
             QTRY_VERIFY(!w.loginDialog && w.accounts.contains(p));
             QCOMPARE(w.settings.value(p+"/method").toString(),"sms");
             QTRY_VERIFY(!w.listJob && !w.page.rows.empty());
+            QTRY_VERIFY(!w.keyringBusy.contains(p));
             w.logout(p);
         }
         w.settings.sync();
@@ -692,7 +696,9 @@ private slots:
         QCOMPARE(w.settings.value("bili/method").toString(),"web-sms");
         QTRY_VERIFY(!w.listJob && w.page.rows.size()==20);
         QCOMPARE(w.page.title,"我的收藏夹");
-        QVERIFY(!w.settings.value("bili/remember").toBool());
+#ifdef QINGYIN_KEYRING
+        QTRY_VERIFY(w.settings.value("bili/remember").toBool());
+#endif
         QTRY_VERIFY(w.bridge.findChildren<QProcess *>().isEmpty());
     }
     void expiredAccount() {
@@ -730,7 +736,46 @@ private slots:
         QCOMPARE(w.source,"kg");
         QCOMPARE(w.status(),"Stopped");
     }
-#ifdef QINGYIN_KEYRING
+#if defined(QINGYIN_KEYRING) && !defined(Q_OS_WIN)
+    void keyringRoundTrip() {
+        QTemporaryDir temp;
+        QVERIFY(temp.isValid());
+        QFile stub(temp.filePath("store"));
+        QVERIFY(stub.open(QIODevice::WriteOnly));
+        stub.write(R"(#!/bin/sh
+case "$1" in
+store) cat > "$0.data" ;;
+lookup) cat "$0.data" ;;
+clear) : > "$0.data" ;;
+esac
+)");
+        stub.close();
+        QVERIFY(stub.setPermissions(QFile::ReadOwner|QFile::ExeOwner));
+        Window w;
+        simulate(w);
+        w.bridge.keyringProgram=stub.fileName();
+        const Obj valid{{"name","test"},{"session",Obj{{"valid",1}}}};
+        auto input=valid;
+        input.insert("sms","ignored");
+        w.accounts["wy"]=input;
+        w.saveAuth("wy",input);
+        QTRY_VERIFY(!w.keyringBusy.contains("wy"));
+        QVERIFY(w.settings.value("wy/remember").toBool());
+        w.accounts.clear();
+        w.restoreAuth("wy");
+        QTRY_VERIFY(!w.keyringBusy.contains("wy"));
+        QCOMPARE(w.accounts.value("wy"),valid);
+        w.logout("wy");
+        QTRY_VERIFY(!w.keyringBusy.contains("wy"));
+        QVERIFY(!w.settings.value("wy/remember").toBool());
+        QCOMPARE(QFileInfo(stub.fileName()+".data").size(),0);
+        w.accounts["wy"]=valid;
+        w.saveAuth("wy",valid);
+        w.logout("wy");
+        QTRY_VERIFY(!w.keyringBusy.contains("wy"));
+        QVERIFY(!w.settings.value("wy/remember").toBool() && !w.accounts.contains("wy"));
+        QCOMPARE(QFileInfo(stub.fileName()+".data").size(),0);
+    }
     void keyringLogout() {
         QTemporaryDir temp;
         QVERIFY(temp.isValid());
@@ -821,6 +866,7 @@ private slots:
             submit->click();
             QTRY_VERIFY(!w.loginDialog && w.accounts.contains(p));
             QTRY_VERIFY(!w.listJob && !w.page.rows.isEmpty());
+            QTRY_VERIFY(!w.keyringBusy.contains(p));
             w.logout(p);
         }
         w.settings.sync();

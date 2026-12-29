@@ -62,6 +62,8 @@ Window::Window(QWidget *parent) : QWidget(parent)
     setStyleSheet(::styleSheet(colors()));
 #ifdef Q_OS_ANDROID
     setupAndroidPlayback();
+#elif defined(Q_OS_HARMONY)
+    setupHarmonyPlayback();
 #endif
 #ifdef QINGYIN_LOCAL_ONLY
     setMinimumSize(300,300);
@@ -584,7 +586,11 @@ void Window::updateAccount() {
 #ifdef QINGYIN_KEYRING
 void Window::saveAuth(QString p,const Obj &auth) {
     keyringBusy.insert(p);updateAccount();
-    bridge.keyring("store",p,auth,[this,p](const Obj &r){
+    // A failed or interrupted replacement must never restore a previous account.
+    settings.setValue(p+"/remember",false);
+    settings.sync();
+    const Obj verified{{"name",auth["name"]},{"session",auth["session"]}};
+    bridge.keyring("store",p,verified,[this,p](const Obj &r){
         keyringBusy.remove(p);updateAccount();
         const bool ok=r["ok"].toBool();
         if(!accounts.contains(p)) {
@@ -605,8 +611,7 @@ void Window::restoreAuth(QString p) {
             accounts.insert(p,auth);
             if(source==p && page.op=="library" && !queueView) query();
         } else {
-            settings.setValue(p+"/remember",false);
-            showNotice(nameOf(p)+"未能从密钥环恢复，请重新登录。");
+            showNotice(nameOf(p)+"的登录暂时无法恢复，请检查系统安全存储或重新登录。");
         }
         updateAccount();render();
     });
@@ -621,7 +626,7 @@ void Window::forgetAuth(const QString &p) {
         updateAccount();
         // The empty library was showing a busy state while the keyring was clearing.
         if(source==p && page.op=="library" && !accounts.contains(p) && !queueView) render();
-#ifdef Q_OS_ANDROID
+#if defined(Q_OS_ANDROID) || defined(Q_OS_HARMONY) || defined(Q_OS_WIN)
         if(!r["ok"].toBool()) showNotice("清除登录时出错，已停用自动登录。可在系统设置中清除轻音应用数据。",0);
 #else
         if(!r["ok"].toBool()) showNotice("密钥环清理失败。可在系统密钥管理器中删除“轻音”对应条目。",0);
@@ -665,7 +670,7 @@ bool Window::expireLogin(const QString &p,const Obj &r,const Obj &auth) {
     accounts.remove(p);
     expiredAccounts.insert(p);
 #ifdef QINGYIN_KEYRING
-    if(settings.value(p+"/remember",false).toBool()) forgetAuth(p);
+    if(!keyringBusy.contains(p)) forgetAuth(p);
 #endif
     clearAccountQueue(p);
     if(source==p) {
@@ -677,11 +682,11 @@ bool Window::expireLogin(const QString &p,const Obj &r,const Obj &auth) {
     return true;
 }
 void Window::logout(QString p) {
-    if(keyringBusy.contains(p)) return;
+    if(keyringBusy.contains(p) && !accounts.contains(p)) return;
     accounts.remove(p);
     expiredAccounts.remove(p);
 #ifdef QINGYIN_KEYRING
-    if(settings.value(p+"/remember",false).toBool()) forgetAuth(p);
+    if(!keyringBusy.contains(p)) forgetAuth(p);
 #endif
     clearAccountQueue(p);
     history.clear();
@@ -725,13 +730,7 @@ void Window::accountMenu() {
     menu.addAction(nameOf(source)+" · "+auth["name"].toString())->setEnabled(false);
     menu.addAction(source=="bili"?"我的收藏夹":"我的歌单",[this]{home();});
 #ifdef QINGYIN_KEYRING
-    if(!settings.value(source+"/remember",false).toBool())
-#ifdef Q_OS_ANDROID
-        menu.addAction("仅在这台设备记住登录",[this,auth]{saveAuth(source,auth);});
-    else menu.addAction("不再记住登录",[this]{forgetAuth(source);});
-#else
-        menu.addAction("记在系统密钥环",[this,auth]{saveAuth(source,auth);});
-#endif
+    menu.addAction("清除此设备的登录记录",[this]{forgetAuth(source);});
 #endif
     menu.addSeparator();
     menu.addAction("退出当前账号",[this]{logout(source);});
@@ -1128,6 +1127,9 @@ void Window::raisePlayer() {
 }
 void Window::resizeEvent(QResizeEvent *e) {
     QWidget::resizeEvent(e);
+#ifdef QINGYIN_EMBEDDED
+    if(loginDialog && !loginDialog->isWindow()) loginDialog->setGeometry(rect());
+#endif
     if(!play || !volume) return;
 #ifndef QINGYIN_LOCAL_ONLY
     layoutCatalogHeader();

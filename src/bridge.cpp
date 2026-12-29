@@ -5,6 +5,7 @@
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QTimer>
+#include <QThread>
 
 Bridge::Bridge(QObject *parent) : QObject(parent) {
     QDir bin(QCoreApplication::applicationDirPath());
@@ -24,6 +25,7 @@ Bridge::Bridge(QObject *parent) : QObject(parent) {
 }
 
 Bridge::~Bridge() {
+    for(auto *thread:findChildren<QThread *>(Qt::FindDirectChildrenOnly)) thread->wait();
     for(auto *p:findChildren<QProcess *>(Qt::FindDirectChildrenOnly)) {
         p->disconnect(this);
         if(p->state()!=QProcess::NotRunning) {
@@ -102,7 +104,7 @@ QProcess *Bridge::request(Obj q, Reply callback) {
     return p;
 }
 
-#ifdef QINGYIN_KEYRING
+#if defined(QINGYIN_KEYRING) && !defined(Q_OS_WIN)
 void Bridge::keyring(QString action, QString provider, const Obj &auth, Reply callback) {
     auto p = new QProcess(this);
     QStringList args{action};

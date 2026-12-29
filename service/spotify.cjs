@@ -1,6 +1,6 @@
 'use strict';
-// A single browser grant lives entirely inside this short-lived worker.
-// The player receives a display name and a deadline, never a bearer or refresh token.
+// The browser grant and bearer stay in this worker. Only the account helper
+// receives the renewal grant for device-local protected storage.
 const {createServer}=require('node:http');
 const {randomBytes,createHash}=require('node:crypto');
 const {Failure,text}=require('./catalog.cjs');
@@ -82,15 +82,21 @@ async function json(fetcher,url,options) {
 
 // Register the loopback URI without a port. The OS assigns one per grant.
 async function signIn(q,send,{fetcher=fetch,timeout=300000,port=0,grant=waitForGrant}={}) {
-  if(q.op!=='spotify-login' || q.provider!=='spotify' || typeof q.clientId!=='string' ||
-      !/^[a-z0-9]{32}$/i.test(q.clientId) || Object.keys(q).some(k=>!['clientId','op','provider'].includes(k)))
+  const refresh=q.op==='spotify-refresh';
+  const validRefresh=value=>typeof value==='string' && /^[\x21-\x7e]{1,8192}$/.test(value);
+  if((refresh?!validRefresh(q.refresh):q.op!=='spotify-login') || q.provider!=='spotify' || typeof q.clientId!=='string' ||
+      !/^[a-z0-9]{32}$/i.test(q.clientId) || Object.keys(q).some(k=>!['clientId','op','provider'].includes(k) && !(refresh && k==='refresh')))
     throw fail('invalid');
-  const {code,redirect,verifier}=await grant(q.clientId,send,timeout,port);
+  const form={client_id:q.clientId};
+  if(refresh) Object.assign(form,{grant_type:'refresh_token',refresh_token:q.refresh});
+  else {
+    const {code,redirect,verifier}=await grant(q.clientId,send,timeout,port);
+    Object.assign(form,{grant_type:'authorization_code',code,redirect_uri:redirect,code_verifier:verifier});
+  }
   try {
     const token=await json(fetcher,accounts+'/api/token',{
       method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},
-      body:new URLSearchParams({client_id:q.clientId,grant_type:'authorization_code',code,
-        redirect_uri:redirect,code_verifier:verifier})
+      body:new URLSearchParams(form)
     });
     if(token?.token_type!=='Bearer' || typeof token.access_token!=='string' ||
         !/^[\x21-\x7e]{1,8192}$/.test(token.access_token) ||
@@ -101,7 +107,11 @@ async function signIn(q,send,{fetcher=fetch,timeout=300000,port=0,grant=waitForG
     if(typeof (profile?.account_id || profile?.id)!=='string' || !(profile.account_id || profile.id))
       throw fail('invalid-response');
     const name=typeof profile.display_name==='string'?text(profile.display_name).slice(0,80):'';
-    return {name:name || 'Spotify 用户',expiresIn:Math.min(token.expires_in,3600)};
+    const result={name:name || 'Spotify 用户',expiresIn:Math.min(token.expires_in,3600)};
+    // Return only the renewal grant to the private account helper, never the access token.
+    const renewal=token.refresh_token ?? (refresh?q.refresh:null);
+    if(validRefresh(renewal)) result.session={clientId:q.clientId,refresh:renewal};
+    return result;
   } catch (err) {
     throw err instanceof Failure?err:fail('network');
   }

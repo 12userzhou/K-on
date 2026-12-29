@@ -286,6 +286,24 @@ private slots:
         QTRY_VERIFY(!qApp->activeModalWidget());
         QCOMPARE(chosen,music.filePath("list.txt"));
     }
+    void repeatedLogin() {
+        Window w;
+        w.resize(360,640);
+        w.show();
+        for(int i=0;i<12;++i) {
+            w.choose(i%2?"kg":"wy");
+            w.settings.setValue(w.source+"/method","sms");
+            w.loginButton->click();
+            QPointer<QDialog> dialog=w.loginDialog;
+            QVERIFY(dialog && dialog->isVisible() && !dialog->isWindow());
+            QCOMPARE(dialog->geometry(),w.rect());
+            w.resize(i%2?360:640,i%2?640:360);
+            QCOMPARE(dialog->geometry(),w.rect());
+            QTest::keyClick(dialog,Qt::Key_Back);
+            QTRY_VERIFY(!dialog && !w.loginDialog && !w.loginJob);
+            QVERIFY(w.loginButton->isEnabled() && w.accounts.isEmpty());
+        }
+    }
     void compactLayout() {
         Window w;
         w.resize(360,640);

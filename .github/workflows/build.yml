@@ -150,6 +150,8 @@ jobs:
           retention-days: 7
 
   android:
+    env:
+      QT_VERSION: "6.12.1"
     name: Android ${{ matrix.abi }}
     strategy:
       fail-fast: false
@@ -194,7 +196,7 @@ jobs:
           aqt install-qt all_os android "$QT_VERSION" "$QT_ANDROID" -O "$RUNNER_TEMP/Qt" \
             --archives qtbase qtsvg -m qtmultimedia qtshadertools
           bash ci/android-tls.sh "$ABI"
-          # Qt 6.10.3's ARMv7 archive ships qt-cmake without the executable bit.
+          # Some Android archives ship qt-cmake without the executable bit.
           chmod u+x "$qt/$QT_ANDROID/bin/qt-cmake"
           "$qt/$QT_ANDROID/bin/qt-cmake" -S . -B build-android -G Ninja \
             -DQT_HOST_PATH="$qt/gcc_64" -DANDROID_SDK_ROOT="$ANDROID_HOME" \

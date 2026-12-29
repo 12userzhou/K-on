@@ -4,13 +4,13 @@
 
 轻音的英文名是 **K-on**。中文界面和默认应用名称使用「轻音」，英文系统的启动器、仓库和安装包文件名使用 K-on。项目独立开发，与同名动画及其权利人没有关联。原来的配置目录、应用标识和 Android 发布证书保持不变，可覆盖升级。Linux 原命令 `qingyin` 也可继续使用。
 
-**[下载最新正式版](https://github.com/12userzhou/K-on/releases/latest)**。Android 9 及以上设备请在发布页选择已签名的 `.apk`。大多数手机和平板选 ARM64，仅支持 32 位 ARM 的电视盒子选 ARMv7，64 位 x86 系统或模拟器选 x86_64，32 位 x86 系统选 x86。打开一个匹配的 APK 即可安装。Actions 里的 `unsigned` 构建包只供开发和签名使用。各版本的校验值见发布页的 `SHA256SUMS`。
+**[下载最新正式版](https://github.com/12userzhou/K-on/releases/latest)**。目前 Windows x64、Linux x64、Android x86 和 x86_64 可下载。ARM 安卓和鸿蒙的旧安装包存在真机兼容问题，正在复测，请勿使用旧包。Actions 里的 `unsigned` 构建包只供开发和签名使用。各版本的校验值见发布页的 `SHA256SUMS`。
 
 | 版本 | 可用功能 | 运行条件 |
 | --- | --- | --- |
 | Linux 桌面 | 在线曲库、原生登录、LX Music、独立 Spotify 登录、本地播放和歌词 | 可选 WebEngine 官网窗口、Secret Service、MPRIS |
-| Windows x64 桌面 | 在线曲库、原生登录、LX Music、独立 Spotify 登录、本地播放和歌词 | 需要 Node.js 24+。没有内嵌官网窗口、密钥环或 MPRIS |
-| Android ARM64、ARMv7、x86_64、x86 | 手机和电视共用同一版，支持遥控器、在线曲库、歌单、后台播放、系统媒体控制、扫码、短信、官网授权和可选记住登录 | Android 9 起。正式版 APK 已签名。官网登录依赖系统 WebView |
+| Windows x64 桌面 | 在线曲库、原生登录、LX Music、独立 Spotify 登录、本地播放和歌词 | 需要 Node.js 24+。使用 Windows DPAPI 保存登录，无内嵌官网窗口或 MPRIS |
+| Android ARM64、ARMv7、x86_64、x86 | 手机和电视共用同一版，支持遥控器、在线曲库、歌单、后台播放、系统媒体控制、扫码、短信、官网授权和自动保存登录 | Android 9 起。正式版 APK 已签名。官网登录依赖系统 WebView |
 | HarmonyOS ARM64 | 在线曲库、歌单、触控播放、短信和扫码登录 | 原生 HAP，需兼容 SDK 的设备和签名。尚待真机验收 |
 
 从 1.1.0 起，移动版在应用内运行内置的曲库服务，无需安装 Node.js。左上角有 8 个平台渠道及 LX Music。桌面联网版使用短时 Node.js 进程。另可从源码构建纯本地桌面版。跨平台命令见[构建指南](docs/BUILDING.md)。
@@ -98,8 +98,10 @@
 
 ## 登录和隐私
 
-- 默认只在内存里保留当前登录。安卓可勾选 **记住登录（仅此设备）**，或在账号菜单选择记住登录。轻音使用 Android Keystore 为每个平台生成独立密钥，通过 AES-GCM 加密保存本次授权，文件留在应用私有的免备份目录。重启后在授权有效期内可以继续使用。系统密钥库不可用时仅保留本次登录。选 **不再记住登录** 会清除本机保存的授权并保留当前会话，退出账号或检测到登录失效时会请求删除密钥和文件。共用电视或手机的其他使用者也可能使用该账号，请在私人设备上启用。
-- Linux 版勾选“记住登录”或从账号菜单选择“记在系统密钥环”时，轻音通过 `secret-tool` 使用 Secret Service。不可用时回到临时登录。退出当前账号会请求清除相应条目。系统密钥环的属性为 `application=local.qingyin.player` 和 `provider=<平台 ID>`。
+以下说明适用于正在验证的 1.2.1。旧版 1.2.0 的 Android 和 Linux 需要勾选记住登录，Windows 和鸿蒙在关闭后需要重新登录。
+
+- 轻音会在登录成功后自动保存已验证的账号会话。重新启动时会恢复有效登录。共用手机、电视或电脑时，请在离开前退出账号。退出或检测到授权失效会清除相应记录。系统安全存储不可用时会提示，轻音不会将会话改存为明文。
+- Android 通过 Android Keystore 为每个渠道生成独立密钥，用 AES-GCM 加密后保存在应用的免备份目录。鸿蒙使用系统关键资产存储，禁用跨设备同步。Windows 通过当前用户的 DPAPI 保护本地会话。Linux 使用 Secret Service 和 `secret-tool`，条目属性为 `application=local.qingyin.player` 和 `provider=<平台 ID>`。编译时关闭密钥环的便携版无法保存登录。
 - 手机号和验证码只交给对应平台的登录流程，桌面版走进程管道，移动版在应用内处理。不会写入配置或命令行。密码请只在核对域名后的官方页面输入。轻音不读取其他浏览器或音乐客户端的账号数据。
 - Linux 官网窗口使用临时内存配置。安卓登录页使用轻音专用 WebView，进入和退出时清理该应用的浏览数据，系统崩溃或强制结束可能中断清理。本人确认后，只传递该平台允许的会话字段，再由平台接口核实。登录窗口限时五分钟，切换方式或关闭会取消。独立官网使用窗口不回传账号，不受登录窗口的五分钟限制。
 - Linux 默认设置位于 `~/.config/qingyin/qingyin.conf`，Windows 使用当前用户的 Qt 设置。设置包含平台偏好、随机设备标识、登录方式、音量、窗口尺寸和音源索引等。修改 XDG 目录会改变 Linux 存储位置。MPRIS 会在当前桌面会话公开正在播放的标题、歌手等元数据，不公布播放地址。
@@ -111,7 +113,7 @@
 2. 填写该应用的 32 位 **Client ID**，或在启动前设置 `QINGYIN_SPOTIFY_CLIENT_ID`。请勿填写 Client Secret。请确认账号有权访问该应用。
 3. 点“在浏览器中授权”，在 Spotify 官网确认后返回独立窗口查看账号名称。可随时取消。五分钟内未确认会超时。授权失败时检查应用的回调地址、开发模式和账号权限。
 
-登录使用授权码和 PKCE，临时回调仅监听 IPv4 回环地址。进程校验授权状态后查询当前用户，不申请额外的私有权限。独立窗口只显示名称，最长一小时，退出或关闭即清除。不会保存访问或刷新令牌，也不会把 Spotify 的身份或音频接入其他平台的播放队列。歌单和播放请使用 Spotify 官方服务。浏览器自身的登录状态由浏览器和 Spotify 管理。
+登录使用授权码和 PKCE，临时回调仅监听 IPv4 回环地址。进程校验授权状态后查询当前用户，不申请额外的私有权限。独立窗口只显示账号名称。系统安全存储可用且 Spotify 授予续期权限时，保存 Client ID 与续期授权，下次打开时重新验证。访问令牌只留在请求过程中。选择“退出账号”会清除本机授权。Spotify 的身份和音频不会接入其他平台的播放队列。歌单和播放请使用 Spotify 官方服务。浏览器自身的登录状态由浏览器和 Spotify 管理。
 
 官方说明见 [PKCE](https://developer.spotify.com/documentation/web-api/tutorials/code-pkce-flow)、[重定向地址](https://developer.spotify.com/documentation/web-api/concepts/redirect_uri)和[用户资料](https://developer.spotify.com/documentation/web-api/reference/get-current-users-profile)。
 

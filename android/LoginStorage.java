@@ -16,7 +16,7 @@ import javax.crypto.KeyGenerator;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.GCMParameterSpec;
 
-// Private to this application. Only explicitly remembered, already verified
+// Private to this application. Only verified
 // logins reach store(). Never persist a password, an SMS code or browser data.
 public final class LoginStorage {
     private static final int LIMIT = 128 * 1024;
@@ -47,7 +47,7 @@ public final class LoginStorage {
     // Serialize access including removal. A missing or invalid key is never
     // replaced on lookup. Null always means failure with no plaintext fallback.
     public static synchronized byte[] access(Context context, String action, String platform, byte[] input) {
-        if (context == null || platform == null || !platform.matches("bd|bili|kg|kugou|mg|tx|wy")) return null;
+        if (context == null || platform == null || !platform.matches("bd|bili|kg|kugou|mg|tx|wy|spotify")) return null;
         String alias = "org.qingyin.player.login.v1." + platform;
         try {
             File root = context.getNoBackupFilesDir();
@@ -63,7 +63,7 @@ public final class LoginStorage {
             byte[] scope = alias.getBytes(StandardCharsets.UTF_8);
             if ("store".equals(action)) {
                 if (input == null || input.length == 0 || input.length > LIMIT) return null;
-                // Rotate on each new opt-in. The provider supplies a fresh IV.
+                // Rotate on each new login. The provider supplies a fresh IV.
                 cipher.init(Cipher.ENCRYPT_MODE, newKey(alias));
                 byte[] iv = cipher.getIV();
                 if (iv == null || iv.length != IV_SIZE) return null;
