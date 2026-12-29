@@ -237,6 +237,7 @@ void LyricsPage::sync(qint64 position) {
     });
     const int current=int(next-lyrics.cbegin())-1;
     if(active==current) return;
+    const bool following=!lines->hasFocus() || lines->currentRow()==qMax(0,active);
     const auto c=colors();
     if(active>=0) {
         auto *old=lines->item(active);
@@ -251,5 +252,10 @@ void LyricsPage::sync(qint64 position) {
     font.setWeight(QFont::Bold);
     item->setFont(font);
     // Let a remote browse other lines without the playback tick stealing focus.
-    if(!lines->hasFocus()) lines->scrollToItem(item,QAbstractItemView::PositionAtCenter);
+    if(following) {
+#ifdef QINGYIN_EMBEDDED
+        if(window()->property("television").toBool()) lines->setCurrentRow(active);
+#endif
+        lines->scrollToItem(item,QAbstractItemView::PositionAtCenter);
+    }
 }

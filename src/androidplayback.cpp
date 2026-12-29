@@ -43,13 +43,7 @@ void JNICALL control(JNIEnv *,jclass,jstring action,jlong position) {
     const auto command=QJniObject(action).toString();
     if(!qApp) return;
     QMetaObject::invokeMethod(qApp,[command,position]{
-        if(!player || player->now().isEmpty()) return;
-        if(command=="play" && player->status()=="Paused") player->toggle();
-        else if(command=="pause" && player->status()=="Playing") player->toggle();
-        else if(command=="stop") player->stop();
-        else if(command=="previous") player->changeTrack(-1,Window::Advance::Remote);
-        else if(command=="next") player->changeTrack(1,Window::Advance::Remote);
-        else if(command=="seek") player->seek(position);
+        if(player) player->remoteControl(command,position);
     },Qt::QueuedConnection);
 }
 }
@@ -125,10 +119,9 @@ void Window::setupAndroidPlayback() {
         const auto context=QNativeInterface::QAndroidApplication::context();
         if(!context.isValid()) return;
         const auto song=now();
-        const bool pending=playJob || advanceAfterLoad.has_value() ||
-            (media && media->mediaStatus()==QMediaPlayer::LoadingMedia && status()=="Stopped");
+        const auto status=sessionStatus();
         // android.media.session.PlaybackState: STOPPED, PAUSED, PLAYING, BUFFERING.
-        const jint state=song.isEmpty()?1:pending?6:status()=="Playing"?3:status()=="Paused"?2:1;
+        const jint state=status=="Buffering"?6:status=="Playing"?3:status=="Paused"?2:1;
         const auto title=QJniObject::fromString(song["title"].toString().left(256));
         const auto artist=QJniObject::fromString(song["artist"].toString().left(256));
         QJniObject::callStaticMethod<void>(service,"publish",

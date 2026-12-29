@@ -235,10 +235,15 @@ private slots:
         QVERIFY(remoteHint);
         auto *lines=w.lyricsPage->findChild<QListWidget *>("lyricLines");
         QSignalSpy seek(w.lyricsPage,&LyricsPage::seekRequested);
-        QTest::keyClick(w.nowPlaying,Qt::Key_Up);
-        QVERIFY(lines->hasFocus());
+        QTRY_VERIFY(lines->hasFocus());
+        QCOMPARE(lines->currentRow(),0);
+        w.lyricsPage->sync(11000);
+        QCOMPARE(lines->currentRow(),1);
+        w.lyricsPage->sync(0);
         QCOMPARE(lines->currentRow(),0);
         QTest::keyClick(lines,Qt::Key_Down);
+        QCOMPARE(lines->currentRow(),1);
+        w.lyricsPage->sync(21000);
         QCOMPARE(lines->currentRow(),1);
         QTest::keyClick(lines,Qt::Key_Select);
         QCOMPARE(seek.size(),1);

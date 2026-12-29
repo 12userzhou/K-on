@@ -208,7 +208,24 @@ class RemoteNavigation final:public QObject {
         }
         if(type==QEvent::Show) {
             if(!remote && !player->television) return false;
-            if(auto *menu=qobject_cast<QMenu *>(w)) {
+            if(w->objectName()=="lyricLines" && remote && player->nowPlaying->hasFocus()) {
+                auto *list=qobject_cast<QListWidget *>(w);
+                if(list && !list->property("navigationConnected").toBool()) {
+                    list->setProperty("navigationConnected",true);
+                    connect(list,&QListWidget::currentRowChanged,this,[this,list]{
+                        if(remote && list->hasFocus()) highlight();
+                    });
+                    connect(list->verticalScrollBar(),&QScrollBar::valueChanged,this,[this,list]{
+                        if(remote && list->hasFocus()) highlight();
+                    });
+                }
+                // Lyrics can arrive after a lookup. Leave the user's new focus
+                // alone if they moved to a different control in the meantime.
+                QTimer::singleShot(0,this,[this,lines=QPointer<QWidget>(w)]{
+                    if(remote && lines && lines->isVisible() && player->nowPlaying->hasFocus())
+                        focus(lines,Qt::Key_Down);
+                });
+            } else if(auto *menu=qobject_cast<QMenu *>(w)) {
                 for(auto *a:menu->actions()) {
                     if(a->isVisible() && a->isEnabled() && !a->isSeparator()) {menu->setActiveAction(a);break;}
                 }

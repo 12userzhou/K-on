@@ -66,6 +66,44 @@ private slots:
         QVERIFY(parseLyrics(QString("x\n").repeated(4097)).isEmpty());
         QVERIFY(parseLyrics(QString("[00:01]").repeated(300)+QString(1200,'x')).isEmpty());
     }
+    void mobileTransport() {
+        QTemporaryDir dir;
+        const auto a=dir.filePath("silent.wav"),b=dir.filePath("second.wav");
+        silentFile(a);silentFile(b);
+        Window w;
+        w.remoteControl("play");
+        QCOMPARE(w.sessionStatus(),"Stopped");
+        QVERIFY(w.openFiles({a,b}));
+        QTRY_VERIFY(w.canSeek() && w.sessionStatus()=="Playing");
+        auto *decoder=w.media;
+        w.remoteControl("pause");
+        w.remoteControl("pause");
+        QTRY_COMPARE(w.sessionStatus(),"Paused");
+        w.remoteControl("seek",12000);
+        QTRY_VERIFY(qAbs(w.position()-12000)<500);
+        w.remoteControl("play");
+        w.remoteControl("play");
+        QTRY_COMPARE(w.sessionStatus(),"Playing");
+        QCOMPARE(w.media,decoder);
+        QTRY_VERIFY(w.position()>12100);
+        w.remoteControl("pause");
+        w.remoteControl("next");
+        QTRY_COMPARE(w.sessionStatus(),"Paused");
+        QCOMPARE(w.track,1);
+        w.remoteControl("previous");
+        QTRY_COMPARE(w.sessionStatus(),"Paused");
+        QCOMPARE(w.track,0);
+        w.advanceAfterLoad=QMediaPlayer::PlayingState;
+        QCOMPARE(w.sessionStatus(),"Buffering");
+        w.remoteControl("pause");
+        QCOMPARE(w.sessionStatus(),"Paused");
+        w.remoteControl("play");
+        QCOMPARE(w.sessionStatus(),"Buffering");
+        w.remoteControl("stop");
+        w.remoteControl("play");
+        QCOMPARE(w.sessionStatus(),"Stopped");
+        QVERIFY(!w.advanceAfterLoad);
+    }
     void outputSwitch() {
         QTemporaryDir dir;
         const auto path=dir.filePath("silent.wav");

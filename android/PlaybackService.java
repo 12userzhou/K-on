@@ -81,7 +81,8 @@ public final class PlaybackService extends Service {
     private final BroadcastReceiver headphones = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) {
             if (AudioManager.ACTION_AUDIO_BECOMING_NOISY.equals(intent.getAction()) &&
-                    latest != null && latest.state == PlaybackState.STATE_PLAYING) control("pause", 0);
+                    latest != null && (latest.state == PlaybackState.STATE_PLAYING ||
+                    latest.state == PlaybackState.STATE_BUFFERING)) transport("pause", 0);
         }
     };
 
@@ -145,7 +146,6 @@ public final class PlaybackService extends Service {
 
     private static void transport(String action, long position) {
         if (latest == null) return;
-        if ("pause".equals(action) && latest.state == PlaybackState.STATE_BUFFERING) action = "stop";
         control(action, position);
     }
 

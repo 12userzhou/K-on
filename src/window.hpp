@@ -51,6 +51,8 @@ public:
     enum class Advance { Manual, Automatic, Remote };
     void changeTrack(int delta, Advance cause=Advance::Manual);
     void toggle();
+    void remoteControl(const QString &action, qint64 position=0);
+    QString sessionStatus() const;
     void stop();
     void seek(qint64 ms);
     bool canSeek() const;

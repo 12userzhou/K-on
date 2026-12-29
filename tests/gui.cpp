@@ -453,6 +453,37 @@ private slots:
         QTRY_VERIFY(w.bridge.findChildren<QProcess *>().isEmpty());
     }
 #endif
+    void mobilePauseWhileLoading() {
+        Window w;
+        simulate(w);
+        w.accounts["kg"]={{"session",Obj{{"valid",1}}}};
+        auto first=song(1);
+        first["id"]="pending";
+        w.queue.provider="kg";
+        w.queue.op="search";
+        w.queue.query="example";
+        w.queue.rows={first,song(2)};
+        w.selectTrack(0);
+        QVERIFY(w.playJob);
+        QCOMPARE(w.sessionStatus(),"Buffering");
+        w.remoteControl("pause");
+        QCOMPARE(w.sessionStatus(),"Paused");
+        QVERIFY(!w.playJob && !w.media);
+        w.remoteControl("play");
+        QVERIFY(w.playJob);
+        w.remoteControl("stop");
+        QCOMPARE(w.sessionStatus(),"Stopped");
+        w.queue.next=2;
+        w.selectTrack(1,QMediaPlayer::StoppedState);
+        w.changeTrack(1,Window::Advance::Automatic);
+        QVERIFY(w.moreJob);
+        w.remoteControl("pause");
+        QTRY_VERIFY(!w.moreJob);
+        QCOMPARE(w.track,2);
+        QCOMPARE(w.sessionStatus(),"Paused");
+        QVERIFY(!w.playJob && !w.media && !w.loginDialog);
+        QTRY_VERIFY(w.bridge.findChildren<QProcess *>().isEmpty());
+    }
     void queuePrefetchRace() {
         Window w;
         simulate(w);

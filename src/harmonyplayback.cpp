@@ -2,6 +2,7 @@
 #include <QCoreApplication>
 #include <QHarmonyAppJsContext>
 #include <QPointer>
+#include <QTimer>
 
 namespace {
 QPointer<Window> player;
@@ -12,12 +13,7 @@ napi_value control(napi_env env,napi_callback_info info) {
     if(napi_get_cb_info(env,info,&count,&arg,nullptr,nullptr)==napi_ok && count==1 &&
        napi_get_value_string_utf8(env,arg,action,sizeof(action),nullptr)==napi_ok) {
         QNativeInterface::QHarmonyApplication::runOnQtThread([cmd=QByteArray(action)]{
-            if(!player || player->now().isEmpty()) return;
-            if((cmd=="play" && player->status()=="Paused") || (cmd=="pause" && player->status()=="Playing"))
-                player->toggle();
-            else if(cmd=="stop") player->stop();
-            else if(cmd=="next") player->changeTrack(1,Window::Advance::Remote);
-            else if(cmd=="previous") player->changeTrack(-1,Window::Advance::Remote);
+            if(player) player->remoteControl(QString::fromLatin1(cmd));
         });
     }
     return nullptr;
@@ -26,8 +22,13 @@ napi_value control(napi_env env,napi_callback_info info) {
 
 void Window::setupHarmonyPlayback() {
     player=this;
-    connect(this,&Window::playerChanged,this,[this,last=QString(),previousTitle=QString()]() mutable {
-        const auto state=status();
+    // Coalesce the temporary stopped state between two tracks.
+    auto *refresh=new QTimer(this);
+    refresh->setInterval(40);
+    refresh->setSingleShot(true);
+    connect(this,&Window::playerChanged,refresh,[refresh]{refresh->start();});
+    connect(refresh,&QTimer::timeout,this,[this,last=QString(),previousTitle=QString()]() mutable {
+        const auto state=sessionStatus();
         const auto title=now()["title"].toString().left(128);
         if(state==last && title==previousTitle) return;
         last=state;

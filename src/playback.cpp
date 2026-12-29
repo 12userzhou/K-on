@@ -130,10 +130,47 @@ void Window::toggle() {
     if(media->isPlaying()) media->pause();
     else resumeMedia();
 }
+QString Window::sessionStatus() const {
+    if(now().isEmpty()) return "Stopped";
+    if(advanceAfterLoad==QMediaPlayer::PausedState) return "Paused";
+    if(playJob || advanceAfterLoad==QMediaPlayer::PlayingState) return "Buffering";
+    const auto state=status();
+    if(state=="Stopped" && media && !media->source().isEmpty() &&
+       media->mediaStatus()==QMediaPlayer::LoadingMedia) return "Buffering";
+    return state;
+}
+
+void Window::remoteControl(const QString &action,qint64 position) {
+    if(now().isEmpty()) return;
+    if(action=="stop") stop();
+    else if(action=="previous") changeTrack(-1,Advance::Remote);
+    else if(action=="next") changeTrack(1,Advance::Remote);
+    else if(action=="seek") seek(position);
+    else if(action=="play") {
+        if(advanceAfterLoad==QMediaPlayer::PausedState) {
+            advanceAfterLoad=QMediaPlayer::PlayingState;
+            emit playerChanged();
+        } else if(!playJob && status()=="Paused") toggle();
+    } else if(action=="pause") {
+        // A pause can race a page fetch or URL lookup. Keep the selection,
+        // but don't let a late response start audio after the pause.
+        if(advanceAfterLoad==QMediaPlayer::PlayingState) {
+            advanceAfterLoad=QMediaPlayer::PausedState;
+            emit playerChanged();
+        }
+        if(playJob) selectTrack(track,QMediaPlayer::PausedState);
+        else if(media && (status()=="Playing" || sessionStatus()=="Buffering"))
+            media->pause();
+    }
+}
+
 void Window::resumeMedia() {
 #ifdef Q_OS_ANDROID
     if(!requestAudioFocus()) {
-        failPlayback("当前无法获得音频焦点，请回到轻音后重试。");
+        const auto message=QStringLiteral("当前无法获得音频焦点，请回到轻音后重试。");
+        if(media->playbackState()==QMediaPlayer::PausedState)
+            showNotice(message,12000);
+        else failPlayback(message);
         return;
     }
 #endif
