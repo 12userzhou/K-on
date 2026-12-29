@@ -115,7 +115,7 @@ private:
     bool queueView=false, loading=false, failed=false, retryMore=false;
     bool queueFailed=false, pageCheckPending=false;
     RequestJob *listJob=nullptr, *playJob=nullptr, *loginJob=nullptr, *moreJob=nullptr;
-    RequestJob *lyricJob=nullptr;
+    RequestJob *lyricJob=nullptr,*sourceJob=nullptr;
     QStackedWidget *pages=nullptr;
     LyricsPage *lyricsPage=nullptr;
     QPushButton *nowPlaying=nullptr;
@@ -124,7 +124,7 @@ private:
     std::optional<QMediaPlayer::PlaybackState> advanceAfterLoad;
     quint64 playSerial=0, trackSerial=0;
     bool dragging=false, pausedSelection=false;
-    QPointer<QDialog> loginDialog;
+    QPointer<QDialog> loginDialog,sourceManager;
 #ifndef QINGYIN_EMBEDDED
     QHash<QString,QProcess *> siteWindows;
 #endif

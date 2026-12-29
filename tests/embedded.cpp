@@ -286,6 +286,40 @@ private slots:
         QTRY_VERIFY(!qApp->activeModalWidget());
         QCOMPARE(chosen,music.filePath("list.txt"));
     }
+    void touchSheetLifecycle() {
+        Window w;
+        w.resize(360,640);
+        w.show();
+        for(int i=0;i<12;++i) {
+            w.choose(i%2?"lx":"wy");
+            auto *button=w.loginButton;
+            QTest::mouseClick(button,Qt::LeftButton);
+            QPointer<QDialog> page=i%2?w.sourceManager:w.loginDialog;
+            QVERIFY(page && page->isVisible() && !page->isWindow());
+            QVERIFY(!button->isEnabled());
+            if(i%2) {
+                w.sourceDialog();
+                QCOMPARE(w.sourceManager,page);
+            } else {
+                auto *picker=page->findChild<QComboBox *>();
+                QVERIFY(picker && picker->isVisible() && picker->isEnabled());
+                QTest::mouseClick(picker,Qt::LeftButton);
+                QPointer<QDialog> sheet=w.findChild<QDialog *>("choiceDialog");
+                QVERIFY(sheet && !sheet->isWindow());
+                QVERIFY(!page->isEnabled());
+                w.resize(640,360);
+                QCOMPARE(sheet->geometry(),w.rect());
+                QTest::keyClick(sheet,Qt::Key_Back);
+                QTRY_VERIFY(!sheet);
+                QVERIFY(page && page->isEnabled() && page->isVisible());
+            }
+            w.resize(360,640);
+            QCOMPARE(page->geometry(),w.rect());
+            QTest::keyClick(page,Qt::Key_Back);
+            QTRY_VERIFY(!page);
+            QVERIFY(button->isEnabled() && !w.sourceJob && !w.loginJob);
+        }
+    }
     void repeatedLogin() {
         Window w;
         w.resize(360,640);
@@ -378,6 +412,8 @@ private slots:
         auto *list=sheet->findChild<QListWidget *>("touchChoices");
         QVERIFY(list && list->count()==9);
         QTest::qWait(50);
+        QVERIFY(sheet && !sheet->isWindow() && !w.platforms->isEnabled());
+        QCOMPARE(sheet->geometry(),w.rect());
         snapshot(sheet,"platforms");
         const int index=w.platforms->findData("wy");
         const auto rect=list->visualItemRect(list->item(index));

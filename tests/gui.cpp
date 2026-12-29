@@ -933,23 +933,14 @@ esac
             return nullptr;
         };
         auto interact=[&](std::function<void(QDialog *,QListWidget *)> action){
-            bool entered=false;
-            QTimer watchdog;
-            watchdog.setSingleShot(true);
-            connect(&watchdog,&QTimer::timeout,&w,[]{
-                if(auto *box=qobject_cast<QDialog *>(QApplication::activeModalWidget())) box->reject();
-            });
-            watchdog.start(6000);
-            QTimer::singleShot(30,&w,[&]{
-                auto *dialog=qobject_cast<QDialog *>(QApplication::activeModalWidget());
-                if(!dialog) return;
-                auto *choices=dialog->findChild<QListWidget *>();
-                if(choices) {entered=true;action(dialog,choices);}
-                dialog->reject();
-            });
             w.sourceDialog();
-            QVERIFY(watchdog.isActive());
-            QVERIFY(entered);
+            QPointer<QDialog> dialog=w.sourceManager;
+            QVERIFY(dialog && dialog->isVisible());
+            auto *choices=dialog->findChild<QListWidget *>();
+            QVERIFY(choices);
+            action(dialog,choices);
+            if(dialog && dialog->isVisible()) dialog->reject();
+            QTRY_VERIFY(!dialog);
         };
         interact([&](QDialog *dialog,QListWidget *choices){
             auto *add=find(dialog,"导入 .js…");
@@ -1008,35 +999,26 @@ esac
         QCOMPARE(w.loginButton->text(),"添加 LX Music 音源");
         QVERIFY(!w.search->isEnabled() && !w.loginDialog && w.lxCatalog->isHidden());
         auto interact=[&](bool cancel){
-            QTimer watchdog;
-            watchdog.setSingleShot(true);
-            connect(&watchdog,&QTimer::timeout,&w,[]{
-                if(auto *d=qobject_cast<QDialog *>(QApplication::activeModalWidget())) d->reject();
-            });
-            watchdog.start(8000);
-            QTimer::singleShot(30,&w,[&]{
-                auto *d=qobject_cast<QDialog *>(QApplication::activeModalWidget());
-                QVERIFY(d);
-                auto *link=d->findChild<QLineEdit *>("sourceLink");
-                auto *choices=d->findChild<QListWidget *>();
-                auto *use=d->findChild<QPushButton *>("primary");
-                QVERIFY(link && choices && use);
-                link->setText("http://example.org/not-https");
-                QTest::keyClick(link,Qt::Key_Return);
-                QVERIFY(choices->isEnabled());
-                link->setText(cancel?"https://source.example.org/wait":"https://source.example.org/fixture.js");
-                QTest::keyClick(link,Qt::Key_Return);
-                QVERIFY(!choices->isEnabled() && !use->isEnabled() && link->text().isEmpty());
-                QVERIFY(!link->isUndoAvailable());
-                if(cancel) {d->reject();return;}
-                QTRY_COMPARE(choices->count(),2);
-                QVERIFY(!w.settings.contains("activeSource") && use->isEnabled());
-                QVERIFY(choices->currentItem()->text().contains("链接测试"));
-                screenshot(*d,"lx-sources");
-                use->click();
-            });
             w.loginButton->click();
-            QVERIFY(watchdog.isActive());
+            auto *d=w.sourceManager.data();
+            QVERIFY(d && d->isVisible());
+            auto *link=d->findChild<QLineEdit *>("sourceLink");
+            auto *choices=d->findChild<QListWidget *>();
+            auto *use=d->findChild<QPushButton *>("primary");
+            QVERIFY(link && choices && use);
+            link->setText("http://example.org/not-https");
+            QTest::keyClick(link,Qt::Key_Return);
+            QVERIFY(choices->isEnabled());
+            link->setText(cancel?"https://source.example.org/wait":"https://source.example.org/fixture.js");
+            QTest::keyClick(link,Qt::Key_Return);
+            QVERIFY(!choices->isEnabled() && !use->isEnabled() && link->text().isEmpty());
+            QVERIFY(!link->isUndoAvailable());
+            if(cancel) {d->reject();return;}
+            QTRY_COMPARE(choices->count(),2);
+            QVERIFY(!w.settings.contains("activeSource") && use->isEnabled());
+            QVERIFY(choices->currentItem()->text().contains("链接测试"));
+            screenshot(*d,"lx-sources");
+            use->click();
         };
         interact(true);
         QTRY_VERIFY(w.bridge.findChildren<QProcess *>().isEmpty());
@@ -1169,24 +1151,16 @@ esac
     }
     void lxMultipleSources() {
         const auto open=[](Window &window,const std::function<void(QDialog *,QListWidget *,QPushButton *,QCheckBox *)> &run){
-            bool entered=false;
-            QTimer timeout;
-            timeout.setSingleShot(true);
-            connect(&timeout,&QTimer::timeout,&window,[]{
-                if(auto *d=qobject_cast<QDialog *>(QApplication::activeModalWidget())) d->reject();
-            });
-            timeout.start(8000);
-            QTimer::singleShot(25,&window,[&]{
-                auto *d=qobject_cast<QDialog *>(QApplication::activeModalWidget());
-                if(!d) return;
-                auto *choices=d->findChild<QListWidget *>("sourceChoices");
-                auto *use=d->findChild<QPushButton *>("primary");
-                auto *shared=d->findChild<QCheckBox *>("shareLxSource");
-                if(choices && use && shared) {entered=true;run(d,choices,use,shared);}
-                d->reject();
-            });
             window.loginButton->click();
-            QVERIFY(timeout.isActive() && entered);
+            QPointer<QDialog> d=window.sourceManager;
+            QVERIFY(d && d->isVisible());
+            auto *choices=d->findChild<QListWidget *>("sourceChoices");
+            auto *use=d->findChild<QPushButton *>("primary");
+            auto *shared=d->findChild<QCheckBox *>("shareLxSource");
+            QVERIFY(choices && use && shared);
+            run(d,choices,use,shared);
+            if(d && d->isVisible()) d->reject();
+            QTRY_VERIFY(!d);
         };
         QString active;
         {

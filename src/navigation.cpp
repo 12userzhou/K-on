@@ -249,9 +249,15 @@ class RemoteNavigation final:public QObject {
                 editing.clear();highlight();
                 return true;
             }
-            if(top==player && player->loginDialog && !player->loginDialog->isWindow()) {
-                player->loginDialog->reject();
-                return true;
+            if(top==player) {
+                // Raised children are last in the stacking order. Back dismisses
+                // the method picker before its underlying login page.
+                const auto sheets=player->findChildren<QDialog *>(QString(),Qt::FindDirectChildrenOnly);
+                for(auto it=sheets.crbegin();it!=sheets.crend();++it) {
+                    if((*it)->isWindow() || !(*it)->isVisible()) continue;
+                    (*it)->reject();
+                    return true;
+                }
             }
             if(auto *dialog=qobject_cast<QDialog *>(top)) {dialog->reject();return true;}
             return false; // Window handles lyrics, history and background playback.

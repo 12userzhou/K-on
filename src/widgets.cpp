@@ -44,10 +44,20 @@ public:
     void showPopup() override {
         if(!count() || !isEnabled()) return;
         if(choices) {choices->raise();return;}
-        auto *dialog=new QDialog(this);
+        auto *root=window();
+        const bool embedded=root->objectName()=="root" && !root->property("television").toBool()
+                            && !QApplication::activeModalWidget();
+        auto *dialog=new QDialog(embedded?root:this);
+        if(embedded) {
+            dialog->setWindowFlags(Qt::Widget);
+            dialog->setAutoFillBackground(true);
+            // The sheet is a sibling of the page so destroying the picker
+            // must explicitly dismiss it and disconnect its handlers.
+            connect(this,&QObject::destroyed,dialog,&QObject::deleteLater);
+        }
         dialog->setObjectName("choiceDialog");
         dialog->setAttribute(Qt::WA_DeleteOnClose);
-        choices=dialog;
+        if(!embedded) choices=dialog;
         const auto title=accessibleName().isEmpty()?QString("请选择"):accessibleName();
         dialog->setWindowTitle(title);
         auto *layout=new QVBoxLayout(dialog);
@@ -81,19 +91,34 @@ public:
             setCurrentIndex(i);
             emit activated(i);
         };
-        connect(list,&QListWidget::itemClicked,dialog,choose);
-        connect(list,&QListWidget::itemActivated,dialog,choose);
+        connect(list,&QListWidget::itemClicked,this,choose);
+        connect(list,&QListWidget::itemActivated,this,choose);
         connect(cancel,&QPushButton::clicked,dialog,&QDialog::reject);
         connect(dialog,&QDialog::finished,this,[this]{
             choices.clear();
             QComboBox::hidePopup();
         });
-        auto fit=[this,dialog]{
-            dialog->resize(QSize(480,580).boundedTo(screen()->availableGeometry().size()).boundedTo(window()->size()));
-        };
-        connect(screen(),&QScreen::availableGeometryChanged,dialog,fit,Qt::QueuedConnection);
-        fit();
-        dialog->open();
+        if(embedded) {
+            auto *page=static_cast<QWidget *>(this);
+            while(page->parentWidget()!=root) page=page->parentWidget();
+            connect(dialog,&QDialog::finished,page,[page]{page->setEnabled(true);});
+            connect(dialog,&QDialog::finished,this,[this]{setFocus();});
+            if(auto *parentDialog=qobject_cast<QDialog *>(page))
+                connect(parentDialog,&QDialog::finished,dialog,&QDialog::reject);
+            dialog->setGeometry(root->rect());
+            // Disabling a combo invokes hidePopup(). Publish the sheet afterwards.
+            page->setEnabled(false);
+            choices=dialog;
+            dialog->show();
+            dialog->raise();
+        } else {
+            auto fit=[this,dialog]{
+                dialog->resize(QSize(480,580).boundedTo(screen()->availableGeometry().size()).boundedTo(window()->size()));
+            };
+            connect(screen(),&QScreen::availableGeometryChanged,dialog,fit,Qt::QueuedConnection);
+            fit();
+            dialog->open();
+        }
         list->setFocus();
         QTimer::singleShot(0,list,[list]{if(list->currentItem()) list->scrollToItem(list->currentItem());});
     }

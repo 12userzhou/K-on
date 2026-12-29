@@ -128,7 +128,7 @@ def check_android(path, signer, abi):
         if name == "PlaybackService":
             require(re.search(r"android:foregroundServiceType\([^)]*\)=\(type 0x1[01]\)0x2\b", matches[0]),
                     "Android playback service must use only the mediaPlayback type")
-    require("versionCode='4' versionName='1.2.1'" in result, "Unexpected Android version")
+    require("versionCode='5' versionName='1.2.1'" in result, "Unexpected Android version")
     return {"libc++_shared.so", "libssl_3.so", "libcrypto_3.so"} | {
         f"lib{lib}_{abi}.so" for lib in ("qingyin", "Qt6Widgets", "Qt6Multimedia", "Qt6Network",
                                         "plugins_platforms_qtforandroid", "plugins_multimedia_ffmpegmediaplugin",

@@ -76,7 +76,7 @@ if(ANDROID)
     string(APPEND gradle "\nandroid.packaging.jniLibs.keepDebugSymbols.add('**/libavformat.so')\n")
     file(CONFIGURE OUTPUT "${apk_template}/build.gradle" CONTENT "${gradle}" @ONLY)
     set_target_properties(qingyin PROPERTIES QT_ANDROID_PACKAGE_NAME "org.qingyin.player"
-        QT_ANDROID_VERSION_CODE 4
+        QT_ANDROID_VERSION_CODE 5
         QT_ANDROID_APP_NAME "轻音" QT_ANDROID_VERSION_NAME "${PROJECT_VERSION}"
         QT_ANDROID_COMPILE_SDK_VERSION 36 QT_ANDROID_TARGET_SDK_VERSION 36
         QT_ANDROID_SDK_BUILD_TOOLS_REVISION "36.0.0"

@@ -7,6 +7,8 @@
 #include <QJsonDocument>
 #ifdef QINGYIN_EMBEDDED
 #include <QScroller>
+#include <QApplication>
+#include <QStackedWidget>
 #include "tvfiles.hpp"
 #endif
 #include <QRegularExpression>
@@ -111,11 +113,21 @@ void Window::showSourceHome() {
 }
 
 void Window::sourceDialog() {
-    QDialog dialog(this);
-    dialog.setWindowTitle("LX Music 音源");
-    auto layout=dialogBody(&dialog,{532,540});
+    if(sourceManager) {sourceManager->raise();return;}
+    auto *dialog=new QDialog(this);
+    sourceManager=dialog;
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+#ifdef QINGYIN_EMBEDDED
+    const bool embedded=!television && !QApplication::activeModalWidget();
+    if(embedded) {
+        dialog->setWindowFlags(Qt::Widget);
+        dialog->setAutoFillBackground(true);
+    }
+#endif
+    dialog->setWindowTitle("LX Music 音源");
+    auto layout=dialogBody(dialog,{532,540});
 #ifndef QINGYIN_EMBEDDED
-    dialog.resize(532,462);
+    dialog->resize(532,462);
     layout->setContentsMargins(20,18,20,16);
 #endif
     layout->setSpacing(10);
@@ -183,19 +195,18 @@ void Window::sourceDialog() {
     actions->addWidget(close);
     actions->addWidget(select);
     layout->addLayout(actions);
-    RequestJob *job=nullptr;
     auto current=[choices]{
         return choices->currentItem()?choices->currentItem()->data(Qt::UserRole).toString():QString();
     };
-    const auto updateActions=[&]{
+    const auto updateActions=[=]{
         const auto id=current();
-        remove->setEnabled(!id.isEmpty() && !job);
-        shared->setEnabled(!id.isEmpty() && !job);
-        select->setEnabled(!job && (id!=settings.value("activeSource").toString() ||
+        remove->setEnabled(!id.isEmpty() && !sourceJob);
+        shared->setEnabled(!id.isEmpty() && !sourceJob);
+        select->setEnabled(!sourceJob && (id!=settings.value("activeSource").toString() ||
             (!id.isEmpty() && shared->isChecked()!=wasShared)));
     };
-    connect(shared,&QCheckBox::toggled,&dialog,updateActions);
-    connect(choices,&QListWidget::currentRowChanged,&dialog,[&]{
+    connect(shared,&QCheckBox::toggled,dialog,updateActions);
+    connect(choices,&QListWidget::currentRowChanged,dialog,[=]{
         updateActions();
         const auto id=current();
         if(id.isEmpty()) {detail->setText("使用平台本身提供的播放地址。");return;}
@@ -209,7 +220,7 @@ void Window::sourceDialog() {
         }
         detail->setText(names.join("  ·  ")+"    ·    "+id.left(10));
     });
-    auto populate=[&](const QString &preferred){
+    auto populate=[=](const QString &preferred){
         const auto active=settings.value("activeSource").toString();
         choices->clear();
         auto append=[&](QString name,QString id){
@@ -226,15 +237,16 @@ void Window::sourceDialog() {
         if(!choices->currentItem()) choices->setCurrentRow(0);
     };
     populate(settings.value("activeSource").toString());
-    const auto startImport=[&](const Obj &request,const QByteArray &local=QByteArray()){
-        if(job) return;
+    const auto startImport=[=](const Obj &request,const QByteArray &local=QByteArray()){
+        if(sourceJob) return;
         choices->setEnabled(false);
         link->setEnabled(false);
         for(auto b:{add,fetch,select,remove}) b->setEnabled(false);
         shared->setEnabled(false);
         detail->setText(local.isEmpty()?"正在下载并离线检查音源…":"正在离线检查音源…");
-        job=bridge.request(request,[&,local](const Obj &r){
-            job=nullptr;
+        sourceJob=bridge.request(request,[=,guard=QPointer<QDialog>(dialog)](const Obj &r){
+            if(!guard || sourceManager!=guard) return;
+            sourceJob=nullptr;
             choices->setEnabled(true);
             link->setEnabled(true);
             add->setEnabled(true);
@@ -252,7 +264,7 @@ void Window::sourceDialog() {
         });
     };
     connect(link,&QLineEdit::returnPressed,fetch,&QPushButton::click);
-    connect(fetch,&QPushButton::clicked,&dialog,[&]{
+    connect(fetch,&QPushButton::clicked,dialog,[=]{
         const auto input=link->text().trimmed();
         const QUrl url(input,QUrl::StrictMode);
         if(input.size()>4096 || !url.isValid() || url.scheme()!="https" || url.host().isEmpty()
@@ -263,7 +275,7 @@ void Window::sourceDialog() {
         link->setText({}); // Drop the undo history along with the URL.
         startImport({{"provider","lx"},{"op","lx-import"},{"link",input}});
     });
-    const auto readScript=[&](const QString &path){
+    const auto readScript=[=](const QString &path){
         if(path.isEmpty()) return;
         QFile file(path);
         if(!file.open(QIODevice::ReadOnly)) {detail->setText("无法读取音源文件。");return;}
@@ -273,14 +285,14 @@ void Window::sourceDialog() {
         }
         startImport({{"provider","lx"},{"op","lx-info"},{"script",QString::fromUtf8(script)}},script);
     };
-    connect(add,&QPushButton::clicked,&dialog,[&]{
+    connect(add,&QPushButton::clicked,dialog,[=]{
 #ifdef QINGYIN_EMBEDDED
         if(television && !TvFiles::hasDocumentPicker()) {
-            TvFiles::choose(&dialog,"导入 LX Music 音源",{"*.js"},readScript);
+            TvFiles::choose(dialog,"导入 LX Music 音源",{"*.js"},readScript);
             return;
         }
 #endif
-        auto *f=new QFileDialog(&dialog,"导入 LX Music 音源");
+        auto *f=new QFileDialog(dialog,"导入 LX Music 音源");
         f->setAttribute(Qt::WA_DeleteOnClose);
         f->setFileMode(QFileDialog::ExistingFile);
 #ifdef Q_OS_ANDROID
@@ -288,7 +300,7 @@ void Window::sourceDialog() {
 #else
         f->setNameFilter("LX Music 音源 (*.js)");
 #endif
-        connect(f,&QDialog::accepted,&dialog,[f,readScript]{
+        connect(f,&QDialog::accepted,dialog,[f,readScript]{
             const auto url=f->selectedUrls().value(0);
             if(url.isLocalFile() && QFileInfo(url.toLocalFile()).isFile()) readScript(url.toLocalFile());
 #ifdef Q_OS_ANDROID
@@ -309,9 +321,9 @@ void Window::sourceDialog() {
         home();
         if(showingQueue) showQueue(true);
     };
-    connect(remove,&QPushButton::clicked,&dialog,[&]{
+    connect(remove,&QPushButton::clicked,dialog,[=]{
         const auto id=current();
-        if(!validId(id) || !confirmRemoval(&dialog,"删除音源","删除轻音保存的这份音源副本？原文件会保留。")) return;
+        if(!validId(id) || !confirmRemoval(dialog,"删除音源","删除轻音保存的这份音源副本？原文件会保留。")) return;
         if(QFile::exists(sourcePath(id)) && !QFile::remove(sourcePath(id))) {
             detail->setText("未能删除音源文件。");return;
         }
@@ -320,14 +332,30 @@ void Window::sourceDialog() {
         populate(settings.value("activeSource").toString());
         changed();
     });
-    connect(select,&QPushButton::clicked,&dialog,[&]{
+    connect(select,&QPushButton::clicked,dialog,[=]{
         settings.setValue("activeSource",current());
         if(!current().isEmpty()) settings.setValue("useSourceForPlatforms",shared->isChecked());
         changed();
         showNotice("音源选择已保存，下次播放生效。",3000);
-        dialog.accept();
+        dialog->accept();
     });
-    connect(close,&QPushButton::clicked,&dialog,&QDialog::reject);
-    dialog.exec();
-    bridge.abort(job);
+    connect(close,&QPushButton::clicked,dialog,&QDialog::reject);
+    connect(dialog,&QDialog::finished,this,[this,dialog]{
+        if(sourceManager!=dialog) return;
+        bridge.abort(sourceJob);
+        sourceManager.clear();
+    });
+#ifdef QINGYIN_EMBEDDED
+    if(embedded) {
+        pages->setEnabled(false);
+        connect(dialog,&QDialog::finished,this,[this]{
+            pages->setEnabled(true);
+            loginButton->setFocus();
+        });
+        dialog->show();
+        dialog->raise();
+        return;
+    }
+#endif
+    dialog->open();
 }

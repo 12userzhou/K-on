@@ -106,7 +106,7 @@ Window::~Window() {
         if(!site->waitForFinished(1400)) {site->kill();site->waitForFinished(800);}
     }
 #endif
-    for(auto job:{&listJob,&playJob,&loginJob,&moreJob,&lyricJob}) bridge.abort(*job);
+    for(auto job:{&listJob,&playJob,&loginJob,&moreJob,&lyricJob,&sourceJob}) bridge.abort(*job);
 #endif
     if(media) {media->disconnect(this);media->stop();}
 }
@@ -1128,7 +1128,8 @@ void Window::raisePlayer() {
 void Window::resizeEvent(QResizeEvent *e) {
     QWidget::resizeEvent(e);
 #ifdef QINGYIN_EMBEDDED
-    if(loginDialog && !loginDialog->isWindow()) loginDialog->setGeometry(rect());
+    for(auto *sheet:findChildren<QDialog *>(QString(),Qt::FindDirectChildrenOnly))
+        if(!sheet->isWindow() && sheet->isVisible()) sheet->setGeometry(rect());
 #endif
     if(!play || !volume) return;
 #ifndef QINGYIN_LOCAL_ONLY
@@ -1145,6 +1146,7 @@ void Window::resizeEvent(QResizeEvent *e) {
     updatePlayer();
 }
 void Window::closeEvent(QCloseEvent *e) {
+    if(sourceManager) sourceManager->reject();
     if(loginDialog) loginDialog->reject();
     for(auto *chooser:findChildren<QFileDialog *>("audioChooser")) chooser->reject();
     for(auto *chooser:findChildren<QFileDialog *>("lyricChooser")) chooser->reject();
