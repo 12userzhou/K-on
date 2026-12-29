@@ -1,6 +1,12 @@
 #include "window.hpp"
 #include "lyrics.hpp"
 #include <QJsonArray>
+#include <QPainter>
+#include <QAudioDevice>
+#include <QMediaDevices>
+#include <QMenu>
+#include <algorithm>
+#include <QMediaMetaData>
 #include <QRandomGenerator>
 #include <QScrollBar>
 #include <QSignalBlocker>
@@ -278,11 +284,55 @@ void Window::loadCurrent() {
     updatePlayer();
 #endif
 }
+void Window::refreshOutput() {
+    auto target=QMediaDevices::defaultAudioOutput();
+    const auto available=QMediaDevices::audioOutputs();
+    if(!preferredOutput.isEmpty()) {
+        const auto chosen=std::find_if(available.cbegin(),available.cend(),[this](const QAudioDevice &d){
+            return d.id()==preferredOutput;
+        });
+        if(chosen!=available.cend()) target=*chosen;
+        else preferredOutput.clear();
+    }
+    if(!out || target.isNull() || out->device().id()==target.id()) return;
+    // Keep the decoder, current media URL and playback state intact.
+    const auto previous=out->device();
+    if(media && std::none_of(available.cbegin(),available.cend(),[&](const QAudioDevice &d){return d.id()==previous.id();})) {
+        auto *old=out;
+        out=new QAudioOutput(target,this);
+        out->setVolume(old->volume());
+        out->setMuted(old->isMuted());
+        media->setAudioOutput(out);
+        old->deleteLater();
+    } else out->setDevice(target);
+}
+
+void Window::outputMenu(QMenu *menu) {
+    connect(menu,&QMenu::aboutToShow,menu,[this,menu]{
+        menu->clear();
+        auto add=[this,menu](const QString &label,const QByteArray &id){
+            auto *option=menu->addAction(label,[this,id]{preferredOutput=id;refreshOutput();});
+            option->setCheckable(true);
+            option->setChecked(preferredOutput==id);
+        };
+        add("跟随系统默认",{});
+        menu->addSeparator();
+        for(const auto &device:QMediaDevices::audioOutputs())
+            add(device.description().replace("&","&&"),device.id());
+    });
+}
+
 void Window::startMedia(QUrl url,bool paused) {
     if(!out) {
+        devices=new QMediaDevices(this);
+        routeTimer.setSingleShot(true);
+        routeTimer.setInterval(180);
+        connect(devices,&QMediaDevices::audioOutputsChanged,this,[this]{routeTimer.start();});
+        connect(&routeTimer,&QTimer::timeout,this,&Window::refreshOutput);
         out=new QAudioOutput(this);
         out->setVolume(volumeValue());
     }
+    refreshOutput();
     if(!media) {
         media=new QMediaPlayer(this);
         media->setAudioOutput(out);
@@ -290,7 +340,19 @@ void Window::startMedia(QUrl url,bool paused) {
         connect(media,&QMediaPlayer::positionChanged,this,[this]{updateClock();});
         connect(media,&QMediaPlayer::durationChanged,this,[this]{updateClock();emit playerChanged();});
         connect(media,&QMediaPlayer::seekableChanged,this,[this]{updateClock();emit playerChanged();});
-        connect(media,&QMediaPlayer::metaDataChanged,this,[this]{updateLyrics();emit playerChanged();});
+        connect(media,&QMediaPlayer::metaDataChanged,this,[this]{
+            const auto item=now();
+            if(item["provider"]=="local" && !media->source().isEmpty()) {
+                const auto tags=media->metaData();
+                auto photo=tags.value(QMediaMetaData::CoverArtImage).value<QImage>();
+#if QT_VERSION < QT_VERSION_CHECK(6,12,0)
+                if(photo.isNull()) photo=tags.value(QMediaMetaData::ThumbnailImage).value<QImage>();
+#endif
+                covers.embedded(item,photo);
+            }
+            updateLyrics();
+            emit playerChanged();
+        });
         connect(media,&QMediaPlayer::playbackStateChanged,this,[this]{updatePlayer();});
         connect(media,&QMediaPlayer::mediaStatusChanged,this,[this](QMediaPlayer::MediaStatus s){
             if(s==QMediaPlayer::EndOfMedia) {
@@ -334,6 +396,21 @@ void Window::updateClock() {
     progress->setValue(d>0 ? int(10000*t/d):0);
     time->setText(stamp(t)+" / "+stamp(d));
 }
+void Window::updateCover() {
+    const auto photo=covers.image(now(),true);
+    if(lyricsPage) lyricsPage->setCover(photo);
+    if(photo.isNull()) cardCover->setPixmap(glyph("music",colors().accent,23).pixmap(23,23));
+    else {
+        const auto ratio=cardCover->devicePixelRatioF();
+        QPixmap icon(cardCover->size()*ratio);
+        icon.setDevicePixelRatio(ratio);
+        icon.fill(Qt::transparent);
+        QPainter painter(&icon);
+        paintCover(painter,cardCover->rect(),photo);
+        painter.end();
+        cardCover->setPixmap(icon);
+    }
+}
 void Window::updateCard() {
     Obj item=now();
     QString main="未在播放", sub="可拖入本地音乐";
@@ -351,9 +428,9 @@ void Window::updateCard() {
         sub=parts.join(" · ");
     } else if(!queue.rows.isEmpty()) sub=QString("播放队列 · %1 首").arg(queue.rows.size());
 #ifdef QINGYIN_COMPACT
-    const int available=qMax(38,nowPlaying->width()-80);
+    const int available=qMax(38,nowPlaying->width()-93);
 #else
-    const int available=qMax(38,nowPlaying->width()-40);
+    const int available=qMax(38,nowPlaying->width()-53);
 #endif
     title->setText(title->fontMetrics().elidedText(main,Qt::ElideRight,available));
     detail->setText(detail->fontMetrics().elidedText(sub,Qt::ElideRight,available));
@@ -369,6 +446,7 @@ void Window::updatePlayer() {
     if(height()<385) layoutCatalogHeader();
 #endif
     updateCard();
+    updateCover();
     updateLyrics();
     if(qualityButton) qualityButton->setText(qualityName(quality));
     const bool pause=playJob || status()=="Playing";

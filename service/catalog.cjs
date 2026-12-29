@@ -27,6 +27,13 @@ function kgList(data) {
   return [];
 }
 
+// Keep only public static image paths. The UI also enforces a provider-specific host list.
+function artwork(value) {
+  if(typeof value!=='string' || value.length>512) return {};
+  const cover=value.replace(/^(?:http:)?\/\//,'https://').replace('{size}','400').split(/[?#]/)[0];
+  return /^https:\/\/[a-z0-9.-]+\/[a-z0-9_.~=/-]+\.(?:jpg|jpeg|png|webp)$/i.test(cover) && !cover.includes('..')
+    ? {cover} : {};
+}
 function kgSong(s) {
   if (!s || typeof s !== 'object') return;
   const a = s.audio_info ?? {}, b = s.base ?? {};
@@ -41,7 +48,8 @@ function kgSong(s) {
     b.songname,a.audio_name,split > -1 ? file.slice(split+3) : file));
   if (!title) return;
   const d = seconds(present(s.Duration,s.duration,s.timelen,a.duration,b.duration));
-  return { provider:'kg', id, title, artist, album:text(present(s.AlbumName,s.album_name,s.albumname,s.album_info?.album_name)),
+  return { provider:'kg', id, title, artist,
+    ...artwork(present(s.AlbumImage,s.Image,s.trans_param?.union_cover,s.album_info?.cover,s.album_img,s.img)), album:text(present(s.AlbumName,s.album_name,s.albumname,s.album_info?.album_name)),
     seconds:d>=10000 ? Math.round(d/1000) : d,
     albumId:text(present(s.AlbumID,s.album_id,s.albumId,s.album_info?.album_id,b.album_id)),
     audioId:text(present(s.AlbumAudioID,s.album_audio_id,s.MixSongID,s.mixsongid,s.mixSongId,b.mixsongid)) };
@@ -57,7 +65,7 @@ function kgPlaylist(v) {
 }
 function bdSong(s) {
   if (!s || !s.id || !(s.songName || s.name)) return;
-  return {provider:'bd', id:text(s.id), title:text(s.songName || s.name),
+  return {provider:'bd', ...artwork(s.albumPic || s.albumPic120), id:text(s.id), title:text(s.songName || s.name),
     artist:text(names(s.artists) || s.artist), album:text(s.album), seconds:seconds(s.duration),
     freeSign:String(s.freeSign || s.fsig || '').slice(0,4096)};
 }
@@ -116,4 +124,4 @@ function kgAudio(result, desired, vip) {
     }
   }
 }
-module.exports = {Failure,limit,quality,text,kgSong,kgPlaylist,kgList,kgAudio,bdSong,bdPlaylists,page,mediaUrl};
+module.exports = {artwork,Failure,limit,quality,text,kgSong,kgPlaylist,kgList,kgAudio,bdSong,bdPlaylists,page,mediaUrl};

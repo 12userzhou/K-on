@@ -48,7 +48,7 @@ target_link_libraries(player_ui PUBLIC Qt6::Widgets Qt6::Svg)
 target_include_directories(player_ui PUBLIC src)
 add_library(player_core STATIC
     src/window.hpp src/window.cpp src/playback.cpp
-    src/lyrics.hpp src/lyrics.cpp src/nowplaying.cpp)
+    src/covers.hpp src/covers.cpp src/lyrics.hpp src/lyrics.cpp src/nowplaying.cpp)
 target_link_libraries(player_core PUBLIC player_ui Qt6::Multimedia)
 
 qt_add_executable(qingyin WIN32 src/main.cpp assets/assets.qrc)
@@ -125,6 +125,8 @@ if(QINGYIN_LOCAL_ONLY)
     target_compile_definitions(player_ui PUBLIC QINGYIN_LOCAL_ONLY)
 else()
     target_sources(player_ui PRIVATE src/bridge.hpp src/errors.cpp)
+    find_package(Qt6 REQUIRED COMPONENTS Network)
+    target_link_libraries(player_core PRIVATE Qt6::Network)
     target_sources(player_core PRIVATE src/login.cpp src/sources.cpp src/import.cpp)
 endif()
 if(QINGYIN_EMBEDDED)

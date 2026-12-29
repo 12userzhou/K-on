@@ -1,6 +1,6 @@
 'use strict';
 
-const {Failure, limit, mediaUrl, page, text} = require('./catalog.cjs');
+const {artwork, Failure, limit, mediaUrl, page, text} = require('./catalog.cjs');
 const {safeId}=require('./playlist.cjs');
 const {toDataURL} = require('qrcode');
 
@@ -65,9 +65,11 @@ function sessionCookies(cookies, names) {
 }
 
 function qqSong(s) {
+  const mid=text(s?.albummid || s?.album?.mid);
   return song('tx',s?.songmid || s?.mid,s?.songname || s?.name || s?.title,names(s?.singer),
     s?.albumname || s?.album?.name,s?.interval,
-    {songId:text(s?.songid || s?.id),albumId:text(s?.albummid || s?.album?.mid),
+    {songId:text(s?.songid || s?.id),albumId:mid,
+     ...artwork(/^[a-z0-9]{8,32}$/i.test(mid)?'https://y.gtimg.cn/music/photo_new/T002R300x300M000'+mid+'.jpg':''),
      mediaId:text(s?.strMediaMid || s?.media_mid || s?.file?.media_mid),songType:number(s?.type)});
 }
 async function wechatImage(uuid) {
@@ -187,7 +189,7 @@ async function tencent(q,{poll,request=read,qq=require('qqmusic-api-enhanced'),g
 function cloudSong(s) {
   const album=s?.al || s?.album;
   return song('wy',s?.id,s?.name,names(s?.ar || s?.artists),album?.name,
-    (s?.dt ?? s?.duration)/1000,{albumId:text(album?.id)});
+    (s?.dt ?? s?.duration)/1000,{albumId:text(album?.id),...artwork(album?.picUrl)});
 }
 async function netease(q,{poll,request=read}) {
   const origin='https://music.163.com/';
@@ -240,7 +242,12 @@ async function netease(q,{poll,request=read}) {
     return signedIn(cookie);
   }
   if (q.op==='search') {
-    const {data}=await api('search/get/web',{s:q.query,type:1,limit,offset},'');
+    const params={s:q.query,type:1,limit,offset};
+    // Cloud search includes the album image in the same anonymous response.
+    const {data}=await api('cloudsearch/pc',params,'').catch(error=>{
+      if(error.code!=='unavailable' && error.code!=='invalid-response') throw error;
+      return api('search/get/web',params,'');
+    });
     const d=data.result;
     return listPage(d?.songs || (d?.songCount===0 ? [] : null),cloudSong,offset,d?.songCount);
   }
@@ -307,7 +314,7 @@ function biliSong(v) {
   const audio=v.type===12;
   return song('bili',audio?'au'+v.id:v.bvid || v.bv_id || v.aid && 'av'+v.aid,v.title,
     v.author || v.upper?.name || v.owner?.name,v.typename || v.tname || (audio?'音频':'音乐区'),seconds,
-    {cid:text(v.cid),aid:text(v.aid || (audio?'':v.id))});
+    {...artwork(v.pic || v.cover),cid:text(v.cid),aid:text(v.aid || (audio?'':v.id))});
 }
 async function bilibili(q,{poll,request=read}) {
   const site='https://www.bilibili.com/';
@@ -433,7 +440,7 @@ async function kuwo(q,{request=read}) {
     if(shared) return {items:[{...playlist('kw',pid,data.title||data.name||'酷我歌单',data.total),publicList:true}],next:-1};
     if(!data.musiclist.length && offset<Number(data.total)) throw new Failure('unavailable');
     return {...listPage(data.musiclist,s=>song('kw',text(s.id||s.musicrid).replace(/^MUSIC_/,''),
-      s.name||s.songname,s.artist,s.album,s.duration,{albumId:text(s.albumid)}),offset,data.total),
+      s.name||s.songname,s.artist,s.album,s.duration,{albumId:text(s.albumid),...artwork(s.albumpic || s.pic)}),offset,data.total),
       listTitle:text(data.title||data.name)};
   }
   if (q.op!=='search') throw new Failure('unsupported');
@@ -441,13 +448,16 @@ async function kuwo(q,{request=read}) {
     {all:q.query,pn:Math.floor(offset/limit),rn:limit,ft:'music',client:'kt',rformat:'json',encoding:'utf8'},
     'https://www.kuwo.cn/','',true);
   return listPage(data.abslist,s=>song('kw',text(s.MUSICRID).replace(/^MUSIC_/,''),
-    s.SONGNAME || s.NAME,s.ARTIST,s.ALBUM,s.DURATION,{albumId:text(s.ALBUMID)}),offset,data.TOTAL);
+    s.SONGNAME || s.NAME,s.ARTIST,s.ALBUM,s.DURATION, {albumId:text(s.ALBUMID),
+      ...artwork(typeof s.web_albumpic_short==='string' && s.web_albumpic_short?'https://img4.kuwo.cn/star/albumcover/'+s.web_albumpic_short.replace(/^120\//,'300/'):s.PICPATH)}),offset,data.TOTAL);
 }
 
 function miguSong(row) {
   const s=row?.song || row?.music || row;
+  const image=s?.img2 || s?.img1 || s?.albumPic;
   return song('mg',s?.copyrightId,s?.songName||s?.name,names(s?.singerList)||s?.singer,
-    s?.album,s?.duration,{songId:text(s?.songId),contentId:text(s?.contentId),albumId:text(s?.albumId)});
+    s?.album,s?.duration,{...artwork(image?.startsWith?.('/data/')?'https://d.musicapp.migu.cn'+image:image),
+      songId:text(s?.songId),contentId:text(s?.contentId),albumId:text(s?.albumId)});
 }
 function mgData(response) {
   if (!response || typeof response!=='object') throw new Failure('invalid-response');

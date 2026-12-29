@@ -647,3 +647,18 @@ test('LX desktop source utilities, synchronous cancellation, and all five provid
   }
   assert.equal(requests,0);
 });
+
+test('artwork is a public image path, with no query or credentials',async()=>{
+  const {artwork}=require('../service/catalog.cjs');
+  const cover='https://imge.kugou.com/stdmusic/400/a.jpg';
+  assert.deepEqual(artwork('http://imge.kugou.com/stdmusic/{size}/a.jpg?private=ignored'),{cover});
+  for(const bad of ['file:///x.jpg','https://user@host/a.jpg','https://host/a.mp3','//host/../a.jpg',42])
+    assert.deepEqual(artwork(bad),{});
+  assert.equal(kgSong({FileHash:hash,FileName:'example',Image:cover}).cover,cover);
+  const wy=await call('wy','search',{query:'demo'},{request:mockRequest((path,params,cookie)=>{
+    assert.equal(cookie,'');
+    assert.equal(path,'/api/cloudsearch/pc');
+    return {code:200,result:{songs:[{id:1,name:'demo',al:{picUrl:'http://p2.music.126.net/id==/a.jpg'}}]}};
+  })});
+  assert.equal(wy.items[0].cover,'https://p2.music.126.net/id==/a.jpg');
+});

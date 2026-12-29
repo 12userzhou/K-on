@@ -21,15 +21,20 @@ QLabel *plain(const QString &style) {
     return l;
 }
 
-// The illustration is static. No cover downloads or animation timer.
+// Static vinyl fallback for tracks without artwork.
 class Record final : public QWidget {
 public:
+    QPixmap image;
     QSize sizeHint() const override {return {168,168};}
     void paintEvent(QPaintEvent *) override {
         QPainter p(this);
         p.setRenderHint(QPainter::Antialiasing);
         const auto c=colors();
         const int diameter=qMin(176,qMin(width(),height()));
+        if(!image.isNull()) {
+            paintCover(p,QRect((width()-diameter)/2,(height()-diameter)/2,diameter,diameter),image);
+            return;
+        }
         p.translate(width()/2.,height()/2.);
         p.scale(diameter/180.,diameter/180.);
         auto disc=[&](int radius,const QString &fill){
@@ -115,6 +120,8 @@ LyricsPage::LyricsPage(QWidget *parent):QWidget(parent) {
     body->setSpacing(14);
     info=new QBoxLayout(QBoxLayout::TopToBottom);
     art=new Record;
+    art->setObjectName("lyricCover");
+    art->setAccessibleName("歌曲封面");
     info->addWidget(art,1);
     auto *meta=new QVBoxLayout;
     title=plain("hero");
@@ -178,6 +185,12 @@ void LyricsPage::layoutInfo() {
     title->setText(title->fontMetrics().elidedText(fullTitle,Qt::ElideRight,space));
     detail->setText(detail->fontMetrics().elidedText(fullDetail,Qt::ElideRight,space));
     if(active>=0) lines->scrollToItem(lines->item(active),QAbstractItemView::PositionAtCenter);
+}
+void LyricsPage::setCover(const QPixmap &image) {
+    auto *record=static_cast<Record *>(art);
+    if(record->image.cacheKey()==image.cacheKey()) return;
+    record->image=image;
+    record->update();
 }
 void LyricsPage::setTrack(const QString &name,const QString &sub) {
     if(name==fullTitle && sub==fullDetail) return;

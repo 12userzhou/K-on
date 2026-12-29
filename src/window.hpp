@@ -1,5 +1,6 @@
 #pragma once
 #include "widgets.hpp"
+#include "covers.hpp"
 #include <QAudioOutput>
 #include <QComboBox>
 #include <QDeadlineTimer>
@@ -26,6 +27,7 @@ struct Page {
     bool viaLx=false;
 };
 class PlayerBus;
+class QMediaDevices;
 class QSystemTrayIcon;
 class QMenu;
 class LyricsPage;
@@ -131,6 +133,11 @@ private:
     void openSite(const QString &provider);
     QMediaPlayer *media=nullptr;
     QAudioOutput *out=nullptr;
+    QMediaDevices *devices=nullptr;
+    QTimer routeTimer;
+    QByteArray preferredOutput;
+    void refreshOutput();
+    void outputMenu(QMenu *menu);
     QComboBox *platforms=nullptr,*lxCatalog=nullptr;
     QPushButton *loginButton=nullptr, *back=nullptr, *refresh=nullptr, *menuButton=nullptr, *more=nullptr;
     QPushButton *cta=nullptr, *previous=nullptr, *play=nullptr, *next=nullptr, *order=nullptr;
@@ -139,6 +146,9 @@ private:
     QLabel *heading=nullptr,*count=nullptr,*notice=nullptr,*emptyIcon=nullptr,*emptyTitle=nullptr,*emptyInfo=nullptr;
     QWidget *empty=nullptr;
     QListWidget *list=nullptr;
+    Covers covers{this};
+    QLabel *cardCover=nullptr;
+    void updateCover();
     SongDelegate *delegate=nullptr;
     QLabel *title=nullptr,*detail=nullptr,*time=nullptr,*logo=nullptr;
     Seek *progress=nullptr,*volume=nullptr;

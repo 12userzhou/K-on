@@ -498,6 +498,16 @@ private slots:
         w.bridge.request({},[&](const Obj &r){result=r;});
         QTRY_COMPARE(result["code"].toString(),"internal");
     }
+    void coverPolicy() {
+        Obj item{{"provider","kg"},{"cover","https://imge.kugou.com/a/b.jpg"}};
+        QVERIFY(!Covers::address(item).isEmpty());
+        for(const auto *bad:{"http://imge.kugou.com/a.jpg","https://imge.kugou.com.example/a.jpg",
+              "https://imge.kugou.com/a.jpg?key=x","https://imge.kugou.com/b.svg",
+              "file:///tmp/c.jpg","https://i0.hdslb.com/x.png","https://imge.kugou.com:443/a.jpg"}) {
+            item["cover"]=bad;
+            QVERIFY(Covers::address(item).isEmpty());
+        }
+    }
     void webSignInPolicy() {
         WebSession bili("bili");
         QVERIFY(bili.acceptsMethod("web-sms"));

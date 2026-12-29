@@ -187,6 +187,7 @@ void Window::setup() {
         if(!television || TvFiles::hasDocumentPicker())
 #endif
             menu.addAction(glyph("folder",colors().second,17),audioTitle,this,&Window::openDialog);
+        outputMenu(menu.addMenu("播放设备"));
         menu.addAction("选择本地歌词…",this,&Window::chooseLyrics)->setEnabled(!now().isEmpty());
 #ifndef QINGYIN_EMBEDDED
         menu.addAction("用文件管理器打开音乐文件夹",[this]{
@@ -393,7 +394,12 @@ void Window::setup() {
     connect(nowPlaying,&QPushButton::clicked,this,&Window::showLyrics);
     auto card=new QHBoxLayout(nowPlaying);
     card->setContentsMargins(5,1,4,1);card->setSpacing(7);
-    auto note=label("");
+    auto note=cardCover=label("");
+    note->setFixedSize(36,36);
+    note->setAlignment(Qt::AlignCenter);
+    note->setAccessibleName("歌曲封面");
+    delegate->cover=[this](const Obj &item){return covers.image(item);};
+    connect(&covers,&Covers::changed,this,[this]{updateCover();list->viewport()->update();});
     note->setPixmap(glyph("music",c.accent,23).pixmap(23,23));
     note->setAttribute(Qt::WA_TransparentForMouseEvents);
     card->addWidget(note);

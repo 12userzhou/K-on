@@ -1,6 +1,9 @@
 #include "window.hpp"
 #include "lyrics.hpp"
 #include <QApplication>
+#include <QAudioDevice>
+#include <QMediaDevices>
+#include <QMenu>
 #include <QDataStream>
 #include <QFileDialog>
 #include <QScrollBar>
@@ -63,11 +66,39 @@ private slots:
         QVERIFY(parseLyrics(QString("x\n").repeated(4097)).isEmpty());
         QVERIFY(parseLyrics(QString("[00:01]").repeated(300)+QString(1200,'x')).isEmpty());
     }
+    void outputSwitch() {
+        QTemporaryDir dir;
+        const auto path=dir.filePath("silent.wav");
+        silentFile(path);
+        Window w;
+        QVERIFY(w.openFiles({path}));
+        QTRY_COMPARE(w.status(),"Playing");
+        auto *player=w.media;
+        const auto level=w.out->volume();
+        QMenu menu;
+        w.outputMenu(&menu);
+        menu.aboutToShow();
+        QVERIFY(menu.actions().first()->isChecked());
+        if(menu.actions().size()>2) menu.actions().last()->trigger();
+        w.preferredOutput="absent-test-device";
+        w.devices->audioOutputsChanged();
+        QTRY_VERIFY(w.preferredOutput.isEmpty());
+        QCOMPARE(w.media,player);
+        QCOMPARE(w.out->volume(),level);
+        QCOMPARE(w.out->device().id(),QMediaDevices::defaultAudioOutput().id());
+        QCOMPARE(w.status(),"Playing");
+        w.play->click();
+        menu.actions().first()->trigger();
+        QCOMPARE(w.status(),"Paused");
+    }
     void playbackAndLyrics() {
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
         const auto a=dir.filePath("轻音 · 晨间测试.wav"),b=dir.filePath("下一首.wav");
         silentFile(a);silentFile(b);
+        QImage art(90,60,QImage::Format_RGB32);
+        art.fill(QColor("#b86333"));
+        QVERIFY(art.save(dir.filePath("轻音 · 晨间测试.png")));
         QString text;
         for(int i=1;i<27;++i)
             text+=QString("[00:%1.00] 第 %2 行   ·   同步测试\n").arg(i,2,10,QChar('0')).arg(i);
@@ -95,6 +126,12 @@ private slots:
         const auto active=[lines](int i){return lines->item(i)->foreground().color()==QColor(colors().accent);};
         QTRY_VERIFY(active(11));
         QTRY_VERIFY(lines->viewport()->rect().contains(lines->visualItemRect(lines->item(11)).center()));
+        QTRY_VERIFY(!w.covers.image(w.now()).isNull());
+        QCOMPARE(w.covers.image(w.now()).size(),QSize(60,60));
+        auto *cover=w.lyricsPage->findChild<QWidget *>("lyricCover");
+        QVERIFY(cover);
+        QCOMPARE(cover->grab().toImage().pixelColor(cover->rect().center()),QColor("#b86333"));
+        QCOMPARE(w.cardCover->grab().toImage().pixelColor(18,18),QColor("#b86333"));
         snapshot(w,"lyrics");
         QSignalSpy seeks(&w,&Window::seeked);
         QTest::mouseClick(lines->viewport(),Qt::LeftButton,Qt::NoModifier,lines->visualItemRect(lines->item(12)).center());
@@ -118,6 +155,8 @@ private slots:
         w.next->click();
         QTRY_COMPARE(w.status(),"Playing");
         QCOMPARE(w.track,1);
+        QVERIFY(w.covers.image(w.now()).isNull());
+        QVERIFY(cover->grab().toImage().pixelColor(cover->rect().center())!=QColor("#b86333"));
         QVERIFY(lines->isHidden() && w.lyricsPage->isVisible());
         w.play->click();
         w.goBack();

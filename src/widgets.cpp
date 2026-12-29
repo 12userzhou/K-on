@@ -3,6 +3,7 @@
 #include <QFileInfo>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QPainterPath>
 #include <QSvgRenderer>
 #include <QStyleHints>
 #include <QCache>
@@ -388,6 +389,18 @@ void Seek::mousePressEvent(QMouseEvent *e) {
     QSlider::mousePressEvent(e);
 }
 
+void paintCover(QPainter &p,const QRect &box,const QPixmap &photo) {
+    p.save();
+    p.setRenderHint(QPainter::SmoothPixmapTransform);
+    p.setRenderHint(QPainter::Antialiasing);
+    QPainterPath mask;
+    const int radius=qBound(5,box.width()/10,16);
+    mask.addRoundedRect(box,radius,radius);
+    p.setClipPath(mask,Qt::IntersectClip);
+    p.drawPixmap(box,photo);
+    p.restore();
+}
+
 void SongDelegate::paint(QPainter *p,const QStyleOptionViewItem &opt,const QModelIndex &idx) const {
     const auto c=colors();
     const Obj item=idx.data(Qt::UserRole).toJsonObject();
@@ -408,7 +421,17 @@ void SongDelegate::paint(QPainter *p,const QStyleOptionViewItem &opt,const QMode
         p->setFont(f);p->setPen(QColor(fg));
         p->drawText(QRect(x,top,w,h),alignment|Qt::AlignVCenter,QFontMetrics(f).elidedText(value,Qt::ElideRight,w));
     };
-    if (playlist || current || hover)
+    const auto art=cover?cover(item):QPixmap{};
+    if(!art.isNull()) {
+        const QRect square(4,y-18,36,36);
+        paintCover(*p,square,art);
+        if(current || hover) {
+            p->setPen(Qt::NoPen);
+            p->setBrush(QColor(0,0,0,120));
+            p->drawRoundedRect(square,5,5);
+            glyph(current && playing?"bars":"play","#ffffff",19).paint(p,13,y-10,19,19);
+        }
+    } else if (playlist || current || hover)
         glyph(playlist?"list":current && playing?"bars":"play",c.accent,19).paint(p,13,y-10,19,19);
     else label(QString::number(idx.row()+1),2,y-10,40,20,12,c.muted,false,Qt::AlignHCenter);
     const bool compact=right<460;

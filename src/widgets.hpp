@@ -1,6 +1,7 @@
 #pragma once
 #include "bridge.hpp"
 #include <QIcon>
+#include <functional>
 #include <QListWidget>
 #include <QSlider>
 #include <QStyledItemDelegate>
@@ -24,6 +25,7 @@ QString siteOf(const QString &provider);
 bool webLoginAvailable(const QString &provider);
 bool supportsLogin(const QString &provider);
 QString infoOf(const Obj &item);
+void paintCover(QPainter &p,const QRect &box,const QPixmap &photo);
 QString rowKey(const Obj &item);
 
 class Seek final : public QSlider {
@@ -35,6 +37,7 @@ protected:
 class SongDelegate final : public QStyledItemDelegate {
 public:
     explicit SongDelegate(QObject *parent):QStyledItemDelegate(parent){}
+    std::function<QPixmap(const Obj &)> cover;
     QString active;
     bool isQueue=false, playing=false, television=false;
     QSize sizeHint(const QStyleOptionViewItem &,const QModelIndex &) const override {return {220,television?64:53};}

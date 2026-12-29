@@ -31,6 +31,7 @@ void Window::showLyrics(bool on) {
         });
     }
     pages->setCurrentWidget(lyricsPage);
+    updateCover();
     updateLyrics();
     lyricsPage->sync(position());
 }
