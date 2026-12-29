@@ -34,6 +34,12 @@ npm --prefix mobile ci --ignore-scripts --no-fund --no-audit
 | `playlist` | 多平台链接、文本和文件解析、匹配评分、分页、模拟账号写入和权限检查 |
 | `mpris` | 独立 D-Bus、播放控制、元数据、多实例和退出 |
 
+在线重连测试只使用回环地址和生成的静音 WAV。常规测试模拟 503 和提前断流。长测会在 970 秒音频处截断响应，检查恢复后进度超过 20 分钟。Linux 下单独运行长测，避免常规 CTest 的超时限制。
+
+```bash
+QT_QPA_PLATFORM=offscreen QT_LOGGING_RULES='qt.multimedia.*=false;qt.network.*=false' QTEST_FUNCTION_TIMEOUT=1600000 QINGYIN_STREAM_SOAK=1 build/gui_tests reconnectStream
+```
+
 `QINGYIN_WEB_LOGIN=OFF` 可关闭官网组件。未找到 WebEngineWidgets 时也会关闭它。关闭 `QINGYIN_MPRIS` 和 `QINGYIN_KEYRING` 可去掉会话 D-Bus 和密钥环依赖。MPRIS 测试还需要 dbus-run-session、Python dbus 和 gi。安装 playerctl 可以附带验证命令行控制。纯本地版只注册 `local`。
 
 ```bash

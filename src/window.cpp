@@ -843,7 +843,7 @@ void Window::keyPressEvent(QKeyEvent *event) {
     }
 #ifdef Q_OS_ANDROID
     if(event->key()==Qt::Key_Back && !event->isAutoRepeat() &&
-       (status()!="Stopped" || playJob) && backgroundPlayback()) {
+       (status()!="Stopped" || playJob || stream.recovering) && backgroundPlayback()) {
         event->accept();
         return;
     }

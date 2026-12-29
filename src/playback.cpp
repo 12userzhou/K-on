@@ -30,13 +30,16 @@ QString Window::status() const {
     if(media->playbackState()==QMediaPlayer::PausedState) return "Paused";
     return "Stopped";
 }
-qint64 Window::position() const {return media && !media->source().isEmpty() ? media->position() : 0;}
+qint64 Window::position() const {
+    if(stream.recovering || pausedSelection) return stream.checkpoint;
+    return media && !media->source().isEmpty() ? media->position() : 0;
+}
 qint64 Window::duration() const {
     if(media && !media->source().isEmpty() && media->duration()>0) return media->duration();
     return now()["seconds"].toInteger()*1000;
 }
 bool Window::canSeek() const {
-    return media && !media->source().isEmpty() && media->isSeekable() && duration()>0;
+    return !stream.recovering && media && !media->source().isEmpty() && media->isSeekable() && duration()>0;
 }
 double Window::volumeValue() const {return volume->value()/100.;}
 void Window::setVolume(double v){if(qIsFinite(v)) volume->setValue(qRound(100*qBound(0.,v,1.)));}
@@ -103,6 +106,7 @@ void Window::showQueue(bool on) {
 }
 void Window::stop() {
     ++playSerial;
+    stream={};
     advanceAfterLoad.reset();
     pausedSelection=false;
 #ifndef QINGYIN_LOCAL_ONLY
@@ -113,6 +117,7 @@ void Window::stop() {
     updatePlayer();
 }
 void Window::toggle() {
+    if(stream.recovering) {pauseStream();return;}
     advanceAfterLoad.reset();
     if(playJob) {stop();return;}
     if(track<0) {
@@ -133,7 +138,7 @@ void Window::toggle() {
 QString Window::sessionStatus() const {
     if(now().isEmpty()) return "Stopped";
     if(advanceAfterLoad==QMediaPlayer::PausedState) return "Paused";
-    if(playJob || advanceAfterLoad==QMediaPlayer::PlayingState) return "Buffering";
+    if(stream.recovering || playJob || advanceAfterLoad==QMediaPlayer::PlayingState) return "Buffering";
     const auto state=status();
     if(state=="Stopped" && media && !media->source().isEmpty() &&
        media->mediaStatus()==QMediaPlayer::LoadingMedia) return "Buffering";
@@ -158,7 +163,8 @@ void Window::remoteControl(const QString &action,qint64 position) {
             advanceAfterLoad=QMediaPlayer::PausedState;
             emit playerChanged();
         }
-        if(playJob) selectTrack(track,QMediaPlayer::PausedState);
+        if(stream.recovering) pauseStream();
+        else if(playJob) selectTrack(track,QMediaPlayer::PausedState);
         else if(media && (status()=="Playing" || sessionStatus()=="Buffering"))
             media->pause();
     }
@@ -178,7 +184,9 @@ void Window::resumeMedia() {
 }
 void Window::seek(qint64 value) {
     if(!canSeek()) return;
-    value=qBound<qint64>(0,value,duration());media->setPosition(value);emit seeked(value);
+    value=qBound<qint64>(0,value,duration());
+    if(!stream.quality.isEmpty()) stream.stableFrom=stream.checkpoint=value;
+    media->setPosition(value);emit seeked(value);
 }
 #ifndef QINGYIN_LOCAL_ONLY
 void Window::expandQueue() {
@@ -211,7 +219,7 @@ void Window::changeTrack(int delta,Advance cause) {
     const auto n=int(queue.rows.size());if(!n) return;
     const bool automatic=cause==Advance::Automatic;
     auto state=QMediaPlayer::PlayingState;
-    if(cause==Advance::Remote && !playJob) {
+    if(cause==Advance::Remote && !playJob && !stream.recovering) {
         if(status()=="Paused") state=QMediaPlayer::PausedState;
         else if(status()=="Stopped") state=QMediaPlayer::StoppedState;
     }
@@ -251,6 +259,54 @@ void Window::selectTrack(int index,QMediaPlayer::PlaybackState state) {
     }
     loadCurrent();
 }
+// Re-resolve through the selected provider. Never cache or log the media URL.
+bool Window::retryStream() {
+    if(stream.quality.isEmpty() || pausedSelection) return false;
+    if(stream.paused) {pauseStream();return true;}
+    if(stream.retries>=3) {
+        pauseStream();
+        showNotice("连接中断，已重试 3 次。网络恢复后请按播放继续。",12000);
+        return true;
+    }
+    const auto serial=++playSerial;
+    stream.recovering=true;
+    stream.stableFrom=stream.checkpoint;
+    const int delays[]={600,2000,5000};
+    const int delay=delays[stream.retries++];
+    if(media && !media->source().isEmpty()) {
+        media->stop();
+        media->setSource({});
+    }
+    updatePlayer();
+    QTimer::singleShot(delay,this,[this,serial]{
+        if(serial==playSerial && stream.recovering) loadCurrent();
+    });
+    return true;
+}
+
+void Window::pauseStream() {
+    auto saved=stream;
+    stop();
+    saved.recovering=false;
+    saved.paused=false;
+    saved.retries=0;
+    stream=saved;
+    pausedSelection=true;
+    updatePlayer();
+}
+
+void Window::restoreStream() {
+    if(!stream.recovering || !media || media->source().isEmpty() ||
+       media->mediaStatus()==QMediaPlayer::LoadingMedia || !media->isSeekable() ||
+       media->duration()<=stream.checkpoint) return;
+    const auto target=stream.checkpoint;
+    media->setPosition(target);
+    stream.recovering=false;
+    emit seeked(target);
+    resumeMedia();
+    updatePlayer();
+}
+
 void Window::loadCurrent() {
     const Obj item=now();
     if(item.isEmpty()) return;
@@ -274,6 +330,11 @@ void Window::loadCurrent() {
     const auto serial=playSerial;
     const bool viaLx=item["viaLx"].toBool();
     const auto script=selectedScript(p,viaLx);
+    const auto sourceId=script.isNull()?QString():settings.value("activeSource").toString();
+    if(stream.recovering && (stream.sourceId!=sourceId || (script.isNull() && !accounts.contains(p)))) {
+        failPlayback("音源或登录状态已改变，请重新播放。");
+        return;
+    }
     if(viaLx && script.isNull()) {
         failPlayback("当前 LX Music 音源不支持此曲库，请切换到兼容的音源。");
         return;
@@ -303,12 +364,21 @@ void Window::loadCurrent() {
         }
         q["item"]=song;
     }
-    q["quality"]=quality;
+    if(!stream.recovering) {
+        stream.quality=quality;
+        stream.sourceId=sourceId;
+        stream.recovering=stream.checkpoint>0;
+    }
+    q["quality"]=stream.quality;
     playJob=bridge.request(q,[this,p,serial,auth=q.value("auth").toObject(),custom=!script.isNull()](const Obj &r){
         if(playSerial!=serial) return;
         playJob=nullptr;
         if(expireLogin(p,r,auth)) return;
-        if(!r["ok"].toBool()) {failPlayback(Bridge::errorText(r,p));return;}
+        if(!r["ok"].toBool()) {
+            const auto code=r["code"].toString();
+            if((code=="network" || code=="timeout" || code=="lx-network") && retryStream()) return;
+            failPlayback(Bridge::errorText(r,p));return;
+        }
         const QUrl url(r["url"].toString(),QUrl::StrictMode);
         if(!url.isValid() || (url.scheme()!="https" && (custom || url.scheme()!="http")) ||
            url.host().isEmpty() || !url.userInfo().isEmpty()) {
@@ -374,7 +444,15 @@ void Window::startMedia(QUrl url,bool paused) {
         media=new QMediaPlayer(this);
         media->setAudioOutput(out);
         media->setVideoOutput(nullptr);
-        connect(media,&QMediaPlayer::positionChanged,this,[this]{updateClock();});
+        connect(media,&QMediaPlayer::positionChanged,this,[this](qint64 ms){
+            // A failed decoder may report zero or jump to duration before its error.
+            if(!stream.quality.isEmpty() && !stream.recovering && ms>0 && media->isPlaying() &&
+               (media->duration()<=0 || ms<media->duration())) {
+                stream.checkpoint=ms;
+                if(ms-stream.stableFrom>=30000) stream.retries=0;
+            }
+            updateClock();
+        });
         connect(media,&QMediaPlayer::durationChanged,this,[this]{updateClock();emit playerChanged();});
         connect(media,&QMediaPlayer::seekableChanged,this,[this]{updateClock();emit playerChanged();});
         connect(media,&QMediaPlayer::metaDataChanged,this,[this]{
@@ -390,12 +468,24 @@ void Window::startMedia(QUrl url,bool paused) {
             updateLyrics();
             emit playerChanged();
         });
-        connect(media,&QMediaPlayer::playbackStateChanged,this,[this]{updatePlayer();});
+        connect(media,&QMediaPlayer::playbackStateChanged,this,[this](QMediaPlayer::PlaybackState state){
+            if(state!=QMediaPlayer::StoppedState && !stream.quality.isEmpty())
+                stream.paused=state==QMediaPlayer::PausedState;
+            updatePlayer();
+        });
         connect(media,&QMediaPlayer::mediaStatusChanged,this,[this](QMediaPlayer::MediaStatus s){
+            if(stream.recovering && s==QMediaPlayer::LoadedMedia) {
+                const auto serial=playSerial;
+                QTimer::singleShot(0,this,[this,serial]{if(playSerial==serial) restoreStream();});
+            }
             if(s==QMediaPlayer::EndOfMedia) {
                 const auto serial=playSerial;
                 QTimer::singleShot(0,this,[this,serial]{
-                    if(playSerial==serial && media->mediaStatus()==QMediaPlayer::EndOfMedia) changeTrack(1,Advance::Automatic);
+                    if(playSerial!=serial || media->mediaStatus()!=QMediaPlayer::EndOfMedia) return;
+                    // A truncated response can look like EOF. Only trust a known
+                    // decoder duration, never the catalog's approximate length.
+                    if(stream.checkpoint>0 && media->duration()-stream.checkpoint>8000 && retryStream()) return;
+                    changeTrack(1,Advance::Automatic);
                 });
             }
             updatePlayer();
@@ -403,13 +493,31 @@ void Window::startMedia(QUrl url,bool paused) {
         connect(media,&QMediaPlayer::errorOccurred,this,[this](QMediaPlayer::Error e,const QString &){
             if(e==QMediaPlayer::NoError || media->source().isEmpty()) return;
             auto serial=playSerial;
-            auto reason=now()["provider"]=="local"?QString("无法打开本地音频，请检查文件和格式。"):
-                         QString("音频无法播放。请检查网络或降低音质，平台加密格式不受支持。");
-            QTimer::singleShot(0,this,[this,serial,reason]{if(serial==playSerial) failPlayback(reason);});
+            QTimer::singleShot(0,this,[this,serial,e]{
+                if(serial!=playSerial) return;
+                if(now()["provider"]=="local") {failPlayback("无法打开本地音频，请检查文件和格式。");return;}
+                if(e==QMediaPlayer::NetworkError || e==QMediaPlayer::ResourceError ||
+                   (e==QMediaPlayer::AccessDeniedError && stream.checkpoint>0 && !stream.retries)) {
+                    if(!retryStream()) failPlayback("音频连接中断，重试未成功。请检查网络后重新播放。");
+                } else failPlayback(e==QMediaPlayer::AccessDeniedError?"播放地址不可用，请重新播放或检查账号权限。":
+                                    "音频格式无法播放，请尝试其他音质。");
+            });
         });
     }
+    const bool restore=stream.recovering && stream.checkpoint>0;
+    if(!restore) stream.recovering=false;
     media->setSource(url);
-    if(paused) media->pause();
+    if(restore) {
+        // Do not start the song from zero while the new stream is opening.
+        const auto serial=playSerial;
+        QTimer::singleShot(15000,this,[this,serial]{
+            if(serial!=playSerial || !stream.recovering) return;
+            restoreStream();
+            if(!stream.recovering) return;
+            if(media->mediaStatus()==QMediaPlayer::LoadingMedia && retryStream()) return;
+            failPlayback("当前音频不支持恢复进度，请重新播放。");
+        });
+    } else if(paused) media->pause();
     else resumeMedia();
     updatePlayer();
 }
@@ -456,7 +564,8 @@ void Window::updateCard() {
         main=item["title"].toString();
         auto p=item["provider"].toString();
         QStringList parts;
-        if(playJob || (media && media->mediaStatus()==QMediaPlayer::LoadingMedia)) parts<<"连接中…";
+        if(stream.recovering) parts<<"正在重连…";
+        else if(playJob || (media && media->mediaStatus()==QMediaPlayer::LoadingMedia)) parts<<"连接中…";
         if(item["viaLx"].toBool()) parts<<"LX Music";
         parts<<nameOf(p);
         if(p!="local" && !actualQuality.isEmpty()) parts<<actualQuality;
@@ -486,9 +595,9 @@ void Window::updatePlayer() {
     updateCover();
     updateLyrics();
     if(qualityButton) qualityButton->setText(qualityName(quality));
-    const bool pause=playJob || status()=="Playing";
+    const bool pause=stream.recovering || playJob || status()=="Playing";
     play->setIcon(glyph(pause?"pause":"play","#ffffff",22));
-    play->setAccessibleName(playJob?"取消加载":pause?"暂停":"播放");
+    play->setAccessibleName(stream.recovering?"暂停":playJob?"取消加载":pause?"暂停":"播放");
     previous->setEnabled(!queue.rows.empty());next->setEnabled(!queue.rows.empty());
     queueButton->setToolTip(QString("播放队列 · %1 首   Ctrl+L").arg(queue.rows.size()));
     mute->setIcon(glyph(volume->value()?"volume":"mute",c.second));

@@ -45,7 +45,7 @@ void Window::setupTray() {
     auto *toggleAction=menu->addAction("播放 / 暂停",this,&Window::toggle);
     auto *nextAction=menu->addAction("下一首",[this]{changeTrack(1,Advance::Remote);});
     auto refreshMenu=[this,prevAction,toggleAction,nextAction]{
-        toggleAction->setText(playJob?"取消加载":status()=="Playing"?"暂停":"播放");
+        toggleAction->setText(stream.recovering?"暂停":playJob?"取消加载":status()=="Playing"?"暂停":"播放");
         toggleAction->setEnabled(!queue.rows.isEmpty());
         prevAction->setEnabled(!queue.rows.isEmpty());
         nextAction->setEnabled(!queue.rows.isEmpty());

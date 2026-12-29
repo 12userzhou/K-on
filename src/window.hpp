@@ -137,6 +137,15 @@ private:
     QAudioOutput *out=nullptr;
     QMediaDevices *devices=nullptr;
     QTimer routeTimer;
+    struct StreamState {
+        int retries=0;
+        qint64 checkpoint=0,stableFrom=0;
+        bool recovering=false,paused=false;
+        QString quality,sourceId;
+    } stream;
+    bool retryStream();
+    void pauseStream();
+    void restoreStream();
     QByteArray preferredOutput;
     void refreshOutput();
     void outputMenu(QMenu *menu);

@@ -90,6 +90,15 @@ process.stdin.on('end',()=>{
     console.log(JSON.stringify({ok:false,code:clean && q.script==='/* link fixture */'?'lx-failed':'invalid'}));
     return;
   }
+  if(q.op==='audio' && q.item?.id==='reconnect' && Number.isInteger(q.item.port)) {
+    const url='http://127.0.0.1:'+q.item.port+'/'+q.quality+'.wav';
+    console.log(JSON.stringify({ok:true,url,quality:q.quality}));
+    return;
+  }
+  if(q.op==='audio' && q.item?.id==='offline') {
+    console.log(JSON.stringify({ok:false,code:'network'}));
+    return;
+  }
   if(q.op==='audio' && q.item?.id==='pending') {
     // Simulate a pending URL lookup without ever opening a media stream.
     setTimeout(()=>console.log(JSON.stringify({ok:false,code:'unavailable'})),2500);

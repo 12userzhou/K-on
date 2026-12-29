@@ -19,6 +19,7 @@
 #include <QNetworkProxy>
 #include <QScrollBar>
 #include <QTcpSocket>
+#include <QTcpServer>
 #include <QUrlQuery>
 #include <QWindow>
 #include <QSignalSpy>
@@ -453,6 +454,127 @@ private slots:
         QTRY_VERIFY(w.bridge.findChildren<QProcess *>().isEmpty());
     }
 #endif
+    void reconnectStream() {
+        QTemporaryDir dir;
+        const bool soak=qEnvironmentVariableIsSet("QINGYIN_STREAM_SOAK");
+        QFile wav(makeWav(dir.filePath("silence.wav"),soak?1400:60));
+        QVERIFY(wav.open(QIODevice::ReadOnly));
+        const auto bytes=wav.readAll();
+        QTcpServer server;
+        server.setProxy(QNetworkProxy::NoProxy);
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        int requests=0;
+        bool changedQuality=false;
+        connect(&server,&QTcpServer::newConnection,&server,[&]{
+            auto *client=server.nextPendingConnection();
+            connect(client,&QTcpSocket::readyRead,client,[&,client]{
+                if(!client->peek(65536).contains("\r\n\r\n")) return;
+                const auto headers=client->readAll();
+                if(!headers.startsWith("GET /high.wav ")) changedQuality=true;
+                if(++requests==1) {
+                    client->write("HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                } else {
+                    const auto range=headers.toLower().indexOf("range: bytes=");
+                    const auto from=range<0?0:headers.mid(range+13).split('-').first().toInt();
+                    QByteArray reply=range<0?QByteArray("HTTP/1.1 200 OK\r\n"):
+                        "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes "+QByteArray::number(from)+"-"+
+                        QByteArray::number(bytes.size()-1)+"/"+QByteArray::number(bytes.size())+"\r\n";
+                    reply+="Content-Type: audio/wav\r\nAccept-Ranges: bytes\r\nConnection: close\r\nContent-Length: "+
+                           QByteArray::number(bytes.size()-from)+"\r\n\r\n";
+                    client->write(reply);
+                    // The first playable response ends mid-song, despite the
+                    // advertised content length. Only loopback silence is used.
+                    client->write(bytes.mid(from,requests==2?16000*(soak?970:16):-1));
+                }
+                client->disconnectFromHost();
+            });
+        });
+        Window w;
+        simulate(w);
+        w.quality="high";
+        w.accounts["kg"]={{"session",Obj{{"valid",1}}}};
+        auto item=song(1);
+        item["id"]="reconnect";
+        item["port"]=int(server.serverPort());
+        w.queue.rows={item,song(2)};
+        w.selectTrack(0);
+        QTRY_VERIFY_WITH_TIMEOUT(w.status()=="Playing" && w.canSeek(),12000);
+        const auto initial=w.playSerial;
+        QTRY_VERIFY_WITH_TIMEOUT(w.playSerial>initial && w.status()=="Playing" && w.canSeek(),
+                                 soak?1020000:30000);
+        QVERIFY(requests>=3);
+        QVERIFY(w.position()>500);
+        QCOMPARE(w.track,0);
+        if(soak) {
+            QTRY_VERIFY_WITH_TIMEOUT(w.position()>1210000,350000);
+            qInfo("Sustained playback beyond 20 minutes with a truncated response");
+        }
+        // The next scenario is a new play request, with its own retry budget.
+        w.selectTrack(0);
+        QTRY_VERIFY(w.status()=="Playing" && w.canSeek());
+        w.seek(16000);
+        QTRY_VERIFY(w.position()>16100);
+        const auto before=w.position();
+        const auto serial=w.playSerial;
+        w.quality="standard";
+        w.media->errorOccurred(QMediaPlayer::NetworkError,"");
+        w.media->errorOccurred(QMediaPlayer::ResourceError,"");
+        QTRY_VERIFY(w.stream.recovering);
+        QCOMPARE(w.sessionStatus(),"Buffering");
+        QCOMPARE(w.playSerial,serial+1);
+        QVERIFY(w.position()>=before-200);
+        QTRY_VERIFY_WITH_TIMEOUT(!w.stream.recovering && w.status()=="Playing",10000);
+        QVERIFY(w.position()>=before-300);
+        QVERIFY(!changedQuality);
+        QCOMPARE(w.track,0);
+        w.media->errorOccurred(QMediaPlayer::NetworkError,"");
+        QTRY_VERIFY(w.stream.recovering);
+        w.remoteControl("pause");
+        const int pausedRequests=requests;
+        QTest::qWait(850);
+        QCOMPARE(requests,pausedRequests);
+        QCOMPARE(w.status(),"Paused");
+        QVERIFY(w.position()>=before-300);
+        w.remoteControl("play");
+        QTRY_VERIFY(w.status()=="Playing" && w.position()>=before-300);
+        w.remoteControl("pause");
+        w.media->errorOccurred(QMediaPlayer::NetworkError,"");
+        QTRY_VERIFY(w.pausedSelection);
+        QVERIFY(!w.stream.recovering && w.status()=="Paused");
+        w.remoteControl("play");
+        QTRY_VERIFY(w.status()=="Playing" && w.position()>=before-300);
+        w.media->errorOccurred(QMediaPlayer::FormatError,"");
+        QTRY_VERIFY(w.status()=="Stopped");
+        QVERIFY(!w.stream.recovering);
+        QVERIFY(w.notice->text().contains("格式"));
+    }
+    void retryCancellation() {
+        Window w;
+        simulate(w);
+        w.accounts["kg"]={{"session",Obj{{"valid",1}}}};
+        auto item=song(1);
+        item["id"]="offline";
+        w.queue.rows={item,song(2)};
+        w.selectTrack(0);
+        QTRY_VERIFY(w.stream.recovering);
+        w.selectTrack(1,QMediaPlayer::PausedState);
+        QTest::qWait(850);
+        QCOMPARE(w.track,1);
+        QCOMPARE(w.status(),"Paused");
+        QVERIFY(!w.playJob && !w.stream.recovering);
+        w.selectTrack(0);
+        QTRY_VERIFY(w.stream.recovering);
+        w.stop();
+        QTest::qWait(850);
+        QCOMPARE(w.status(),"Stopped");
+        QVERIFY(!w.playJob && !w.stream.recovering);
+        w.selectTrack(0);
+        w.stream.retries=3;
+        QTRY_VERIFY(!w.playJob);
+        QCOMPARE(w.status(),"Paused");
+        QVERIFY(!w.stream.recovering);
+        QVERIFY(w.notice->text().contains("网络"));
+    }
     void mobilePauseWhileLoading() {
         Window w;
         simulate(w);

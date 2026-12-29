@@ -98,12 +98,12 @@ void Transport::setLoop(const QString &s) {
 }
 void Transport::PlayPause(const QDBusMessage &message) {
     if(!canPlay()) {reject(message,QDBusError::Failed,"No track selected");return;}
-    if(w->playJob || w->advanceAfterLoad==QMediaPlayer::PlayingState || status()=="Playing")
+    if(w->stream.recovering || w->playJob || w->advanceAfterLoad==QMediaPlayer::PlayingState || status()=="Playing")
         Pause();
     else Play();
 }
 void Transport::Play() {
-    if(!canPlay() || w->playJob) return;
+    if(!canPlay() || w->playJob || w->stream.recovering) return;
     if(w->advanceAfterLoad) {
         w->advanceAfterLoad=QMediaPlayer::PlayingState;
         return;
@@ -111,6 +111,7 @@ void Transport::Play() {
     if(status()!="Playing") w->toggle();
 }
 void Transport::Pause() {
+    if(w->stream.recovering) {w->pauseStream();return;}
     // A page can still be loading when the previous track has already ended.
     // Preserve the pending skip, but never let its completion start audio.
     if(w->advanceAfterLoad==QMediaPlayer::PlayingState)
