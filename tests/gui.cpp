@@ -712,6 +712,8 @@ private slots:
         QTRY_VERIFY(!w.listJob);
         QVERIFY(w.expiredAccounts.contains("kg") && !w.accounts.contains("kg"));
         QCOMPARE(w.accounts.value("kugou"),valid);
+        // Session removal completes asynchronously on Windows and Linux.
+        QTRY_VERIFY(!w.keyringBusy.contains("kg"));
         QCOMPARE(w.loginButton->text(),"重新登录");
         QCOMPARE(w.cta->text(),"重新登录");
         QVERIFY(!w.loginDialog);
