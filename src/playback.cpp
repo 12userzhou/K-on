@@ -501,7 +501,10 @@ void Window::startMedia(QUrl url,bool paused) {
                 if(serial!=playSerial) return;
                 if(now()["provider"]=="local") {failPlayback("无法打开本地音频，请检查文件和格式。");return;}
                 if(e==QMediaPlayer::NetworkError || e==QMediaPlayer::ResourceError ||
-                   (e==QMediaPlayer::AccessDeniedError && stream.checkpoint>0 && !stream.retries)) {
+                   // A stream that already decoded may have been truncated.
+                   // Retry once, leaving unsupported formats at startup alone.
+                   ((e==QMediaPlayer::AccessDeniedError || e==QMediaPlayer::FormatError) &&
+                    stream.checkpoint>0 && !stream.retries)) {
                     if(!retryStream()) failPlayback("音频连接中断，重试未成功。请检查网络后重新播放。");
                 } else failPlayback(e==QMediaPlayer::AccessDeniedError?"播放地址不可用，请重新播放或检查账号权限。":
                                     "音频格式无法播放，请尝试其他音质。");

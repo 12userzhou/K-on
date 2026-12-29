@@ -992,7 +992,8 @@ void Window::render(bool reset) {
         else if(folders && !accounts.contains(source))
             setEmpty("music","听自己的歌单",source=="bili"?(webLoginAvailable(source)?"登录后查看收藏夹。支持扫码、官网短信与第三方授权。":"扫码查看收藏夹，或按 BV 号搜索。"):
                         source=="mg"?"在独立窗口使用咪咕官网登录，也可以先搜索歌曲。":
-                        (source=="kg" || source=="kugou")?"可用手机号验证码、手机 QQ 或酷狗 App 登录。两版登录状态分别保存。":
+                        source=="kg"?"可用酷狗音乐概念版或手机 QQ 扫码登录。两版登录状态分别保存。":
+                        source=="kugou"?"可用手机号验证码、手机 QQ 或酷狗 App 登录。两版登录状态分别保存。":
                         "登录"+nameOf(source)+"，或直接搜索歌曲。","登录","login");
         else if(failed) setEmpty("refresh","未能载入","请稍后重试。","重试","retry");
         else if(v.next>0) setEmpty("bars","正在载入…","");

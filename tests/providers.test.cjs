@@ -345,7 +345,11 @@ test('SMS operations are explicit, validate before calling providers and do not 
       return {body:{data:{userid:3,token:'mock',vip_token:'fixture'}}};
     }
   }};
-  for (const provider of ['kg','kugou']) {
+  await assert.rejects(call('kg','sms-send',{phone,loginMethod},{kg}),{code:'unsupported'});
+  await assert.rejects(call('kg','login',{phone,loginMethod,smsCode},{kg}),{code:'unsupported'});
+  assert.equal(sends+logins,0);
+  {
+    const provider='kugou';
     for (const bad of ['','123','9'.repeat(11),phone+' ',Number(phone),null]) {
       await assert.rejects(call(provider,'sms-send',{phone:bad,loginMethod},{kg}),{code:'phone-invalid'});
     }
@@ -357,17 +361,17 @@ test('SMS operations are explicit, validate before calling providers and do not 
     assert.equal(r.auth.session.userid,'3');
     assert.ok(!JSON.stringify(r).includes(phone) && !JSON.stringify(r).includes(smsCode));
   }
-  assert.equal(sends,2);
-  assert.equal(logins,2);
+  assert.equal(sends,1);
+  assert.equal(logins,1);
   for(const provider of ['tx','bd','kw','mg','bili'])
     await assert.rejects(call(provider,'sms-send',{phone,loginMethod}),{code:'unsupported'});
   for(const body of [{status:1,ssaCode:'required'},{status:1,data:{ssaCode:'required'}},{status:2,error_code:0}]) {
     kg.sdk.captcha_sent=async()=>({body});
-    await assert.rejects(call('kg','sms-send',{phone,loginMethod},{kg}),{code:body.status===2?'sms-failed':'verify'});
+    await assert.rejects(call('kugou','sms-send',{phone,loginMethod},{kg}),{code:body.status===2?'sms-failed':'verify'});
   }
   for(const [msg,code] of [['短信验证码错误','sms-invalid'],['请求过于频繁','rate-limited'],['安全验证','verify']]) {
     kg.sdk.captcha_sent=async()=>({body:{status:0,msg}});
-    await assert.rejects(call('kg','sms-send',{phone,loginMethod},{kg}),{code});
+    await assert.rejects(call('kugou','sms-send',{phone,loginMethod},{kg}),{code});
   }
   const request=async(target,form,referer,cookie,json5,post)=>{
     if(!post || cookie || target.includes('?') || !target.startsWith('https://music.163.com/api/'))
@@ -491,7 +495,8 @@ test('Bilibili direct audio and video links use the same catalog path as identif
 
 test('KuGou multiple accounts require an explicit choice and never return the raw directory',async()=>{
   const phone='13'+'0'.repeat(9), loginMethod='sms', smsCode='001234';
-  for(const provider of ['kg','kugou']) {
+  {
+    const provider='kugou';
     const login={phone,loginMethod,smsCode};
     const kg={mid:()=>1,sdk:{
       register_dev:async()=>({body:{data:{dfid:'device'}}}),
@@ -556,46 +561,52 @@ test('KuGou SDK sends device id on SMS requests and omits it from QQ polling (of
         return {status:200,data:{status:1,data:{}},headers:{},config};
       };
       (async()=>{
-        await run({provider,device,op:'sms-send',loginMethod:'sms',phone:'13'+'0'.repeat(9)},()=>{},{kg});
-        assert.equal(calls.length,1);
-        const [request]=calls;
-        assert.equal(request.baseURL,'https://gateway.kugou.com');
-        assert.equal(request.headers.get('x-router'),'login.user.kugou.com');
-        assert.equal(request.url,'/v7/send_mobile_code');
-        assert.equal(request.method,'post');
-        const edition=provider==='kg'?[3116,11440]:[1005,20489];
-        assert.deepEqual([request.params.appid,request.params.clientver],edition);
-        const payload=JSON.parse(request.data);
-        assert.equal(payload.businessid,5);
-        assert.equal(payload.plat,3);
         assert.throws(()=>kgClient(provider!=='kg'),{code:'edition-mismatch'});
         assert.equal(process.env.platform,provider==='kg'?'lite':'');
-        await assert.rejects(axios.post('/v7/send_mobile_code',{}, {
-          baseURL:'http://login.user.kugou.com',params:{appid:0,clientver:0}
-        }),{code:'edition-mismatch'});
-        assert.equal(calls.length,1);
-        assert.equal(request.maxRedirects,0);
-        assert.equal(request.headers.mid,String(kg.mid(device)));
-        assert.equal(request.params.mid,request.headers.mid);
-        assert(!request.params.mobile && !request.params.token);
-        await kg.sdk.login_cellphone({mobile:'13'+'0'.repeat(9),code:'0'.repeat(6),
-          cookie:{KUGOU_API_MID:kg.mid(device),KUGOU_API_GUID:device,dfid:'sample',KUGOU_API_DEV:'sample'}});
-        const verify=calls.pop();
-        assert.equal(verify.baseURL,'https://loginserviceretry.kugou.com');
-        assert.equal(verify.url,'/v7/login_by_verifycode');
-        assert.deepEqual([verify.params.appid,verify.params.clientver],edition);
-        const login=JSON.parse(verify.data);
-        assert.equal(login.support_multi,1);
-        assert.equal(Boolean(login.dfid),provider==='kg');
-        assert.equal(Boolean(login.t3),provider==='kugou');
+        if(provider==='kg') {
+          await assert.rejects(run({provider,device,op:'sms-send',loginMethod:'sms'},()=>{},{kg}),{code:'unsupported'});
+          assert.equal(calls.length,0);
+        } else {
+          await run({provider,device,op:'sms-send',loginMethod:'sms',phone:'13'+'0'.repeat(9)},()=>{},{kg});
+          assert.equal(calls.length,1);
+          const [request]=calls;
+          assert.equal(request.baseURL,'https://gateway.kugou.com');
+          assert.equal(request.headers.get('x-router'),'login.user.kugou.com');
+          assert.equal(request.url,'/v7/send_mobile_code');
+          assert.equal(request.method,'post');
+          const edition=[1005,20489];
+          assert.deepEqual([request.params.appid,request.params.clientver],edition);
+          const payload=JSON.parse(request.data);
+          assert.equal(payload.businessid,5);
+          assert.equal(payload.plat,3);
+          await assert.rejects(axios.post('/v7/send_mobile_code',{}, {
+            baseURL:'http://login.user.kugou.com',params:{appid:0,clientver:0}
+          }),{code:'edition-mismatch'});
+          assert.equal(calls.length,1);
+          assert.equal(request.maxRedirects,0);
+          assert.equal(request.headers.mid,String(kg.mid(device)));
+          assert.equal(request.params.mid,request.headers.mid);
+          assert(!request.params.mobile && !request.params.token);
+          await kg.sdk.login_cellphone({mobile:'13'+'0'.repeat(9),code:'0'.repeat(6),
+            cookie:{KUGOU_API_MID:kg.mid(device),KUGOU_API_GUID:device,dfid:'sample',KUGOU_API_DEV:'sample'}});
+          const verify=calls.pop();
+          assert.equal(verify.baseURL,'https://loginserviceretry.kugou.com');
+          assert.equal(verify.url,'/v7/login_by_verifycode');
+          assert.deepEqual([verify.params.appid,verify.params.clientver],edition);
+          const login=JSON.parse(verify.data);
+          assert.equal(login.support_multi,1);
+          assert.equal(Boolean(login.dfid),false);
+          assert.equal(Boolean(login.t3),true);
+          calls.length=0;
+        }
         await axios.get('https://xui.ptlogin2.qq.com/',{headers:{Cookie:
           'KUGOU_API_GUID=test; userid=1; dfid=abc; vip_token=bad; qrsig=test; pt_login_sig=sample'}});
-        assert.equal(calls[1].headers.get('Cookie'),'qrsig=test; pt_login_sig=sample');
+        assert.equal(calls[0].headers.get('Cookie'),'qrsig=test; pt_login_sig=sample');
         await assert.rejects(axios.get('https://example.org/'));
-        assert.equal(calls.length,2);
+        assert.equal(calls.length,1);
         await axios.post('/v5/login_by_token',{}, {baseURL:'http://login.user.kugou.com'});
-        assert.equal(calls[2].baseURL,'https://gateway.kugou.com');
-        assert.equal(calls[2].headers.get('x-router'),'login.user.kugou.com');
+        assert.equal(calls[1].baseURL,'https://gateway.kugou.com');
+        assert.equal(calls[1].headers.get('x-router'),'login.user.kugou.com');
       })().catch(()=>process.exitCode=1);
     `;
     const result=spawnSync(process.execPath,['-e',program,provider],{

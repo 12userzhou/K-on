@@ -561,6 +561,13 @@ private slots:
         QVERIFY(!w.stream.recovering && w.status()=="Paused");
         w.remoteControl("play");
         QTRY_VERIFY(w.status()=="Playing" && w.position()>=before-300);
+        // A decoder failure partway through a stream gets one fresh URL.
+        const auto formatSerial=w.playSerial;
+        w.media->errorOccurred(QMediaPlayer::FormatError,"");
+        QTRY_VERIFY(w.playSerial>formatSerial && w.stream.recovering);
+        QTRY_VERIFY_WITH_TIMEOUT(!w.stream.recovering && w.status()=="Playing",10000);
+        QVERIFY(w.position()>=before-300);
+        QCOMPARE(w.track,0);
         w.media->errorOccurred(QMediaPlayer::FormatError,"");
         QTRY_VERIFY(w.status()=="Stopped");
         QVERIFY(!w.stream.recovering);
@@ -818,7 +825,18 @@ private slots:
         tx["mobile"]->click();
         w.loginDialog->reject();
         QTRY_VERIFY(w.bridge.findChildren<QProcess *>().isEmpty());
-        for(const auto &p:QStringList{"kg","kugou","wy"}) {
+        w.settings.setValue("kg/method","sms");
+        w.choose("kg");
+        w.login("kg");
+        const auto conceptTabs=buttons();
+        QVERIFY(!conceptTabs.contains("sms"));
+        QVERIFY(conceptTabs.contains("qr") && conceptTabs["qr"]->isChecked());
+        QVERIFY(conceptTabs.contains("qq"));
+        conceptTabs["qq"]->click();
+        QVERIFY(conceptTabs["qq"]->isChecked() && w.loginJob);
+        w.loginDialog->reject();
+        QTRY_VERIFY(w.bridge.findChildren<QProcess *>().isEmpty());
+        for(const auto &p:QStringList{"kugou","wy"}) {
             w.choose(p);
             w.login(p);
             auto b=buttons();
@@ -837,12 +855,7 @@ private slots:
             b["sms"]->click();
             QTRY_VERIFY(w.bridge.findChildren<QProcess *>().isEmpty());
             QVERIFY(!w.loginJob);
-            auto *origin=w.loginDialog->findChild<QLabel *>("smsOrigin");
-            QCOMPARE(origin!=nullptr,p=="kg");
-            if(p=="kg") {
-                QVERIFY(origin->isVisible() && origin->text().contains("「酷狗音乐」"));
-                screenshot(*w.loginDialog,"login-sms");
-            }
+            if(p=="kugou") screenshot(*w.loginDialog,"login-sms");
             auto inputs=w.loginDialog->findChildren<QLineEdit *>();
             QCOMPARE(inputs.size(),3);
             auto *phone=inputs.first(), *code=inputs.at(1);
@@ -926,20 +939,21 @@ private slots:
     void expiredAccount() {
         Window w;
         simulate(w);
+        w.choose("kugou");
         const Obj stale{{"name","test"},{"session",Obj{{"expired",true}}}};
         const Obj valid{{"name","other"},{"session",Obj{{"valid",1}}}};
-        w.accounts["kg"]=stale;
-        w.accounts["kugou"]=valid;
+        w.accounts["kugou"]=stale;
+        w.accounts["kg"]=valid;
         w.home();
         QTRY_VERIFY(!w.listJob);
-        QVERIFY(w.expiredAccounts.contains("kg") && !w.accounts.contains("kg"));
-        QCOMPARE(w.accounts.value("kugou"),valid);
+        QVERIFY(w.expiredAccounts.contains("kugou") && !w.accounts.contains("kugou"));
+        QCOMPARE(w.accounts.value("kg"),valid);
         // Session removal completes asynchronously on Windows and Linux.
-        QTRY_VERIFY(!w.keyringBusy.contains("kg"));
+        QTRY_VERIFY(!w.keyringBusy.contains("kugou"));
         QCOMPARE(w.loginButton->text(),"重新登录");
         QCOMPARE(w.cta->text(),"重新登录");
         QVERIFY(!w.loginDialog);
-        w.settings.setValue("kg/method","sms");
+        w.settings.setValue("kugou/method","sms");
         w.cta->click();
         QVERIFY(w.loginDialog && !w.loginJob);
         const auto fields=w.loginDialog->findChildren<QLineEdit *>();
@@ -947,17 +961,17 @@ private slots:
         fields.at(1)->setText("000007");
         QTest::keyClick(fields.at(1),Qt::Key_Return);
         QTRY_VERIFY(!w.loginDialog && !w.listJob && !w.page.rows.isEmpty());
-        QVERIFY(!w.expiredAccounts.contains("kg"));
-        QVERIFY(!w.expireLogin("kg",{{"code","auth-required"}},stale));
-        QVERIFY(w.accounts.contains("kg"));
-        w.queue.rows={song(1,"kugou")};
-        w.accounts["kugou"]=stale;
+        QVERIFY(!w.expiredAccounts.contains("kugou"));
+        QVERIFY(!w.expireLogin("kugou",{{"code","auth-required"}},stale));
+        QVERIFY(w.accounts.contains("kugou"));
+        w.queue.rows={song(1,"kg")};
+        w.accounts["kg"]=stale;
         w.selectTrack(0);
         QTRY_VERIFY(!w.playJob);
-        QVERIFY(w.expiredAccounts.contains("kugou") && !w.accounts.contains("kugou"));
+        QVERIFY(w.expiredAccounts.contains("kg") && !w.accounts.contains("kg"));
         QVERIFY(w.queue.rows.isEmpty() && w.now().isEmpty() && w.track==-1);
-        QVERIFY(w.accounts.contains("kg") && !w.loginDialog);
-        QCOMPARE(w.source,"kg");
+        QVERIFY(w.accounts.contains("kugou") && !w.loginDialog);
+        QCOMPARE(w.source,"kugou");
         QCOMPARE(w.status(),"Stopped");
     }
 #if defined(QINGYIN_KEYRING) && !defined(Q_OS_WIN)
@@ -1049,11 +1063,12 @@ esac
     void smsAccountChoice() {
         Window w;
         simulate(w);
-        for(const QString &p:QStringList{"kg","kugou"}) {
+        const QString p="kugou";
+        for(bool reselect:{true,false}) {
             w.choose(p);
             w.settings.setValue(p+"/method","sms");
             w.login(p);
-            QVERIFY(!w.loginJob);
+            QVERIFY(w.loginDialog && !w.loginJob);
             auto *account=w.loginDialog->findChild<QComboBox *>();
             auto fields=w.loginDialog->findChildren<QLineEdit *>();
             auto *phone=fields.at(0),*code=fields.at(1),*manual=fields.at(2);
@@ -1079,7 +1094,7 @@ esac
             QVERIFY(!submit->isEnabled());
             manual->setText("112233");
             QVERIFY(submit->isEnabled());
-            if(p=="kg") {
+            if(reselect) {
                 phone->setText("13000000000");
                 QVERIFY(manual->isHidden() && manual->text().isEmpty());
                 code->setText("000008");
@@ -1092,6 +1107,7 @@ esac
             QTRY_VERIFY(!w.listJob && !w.page.rows.isEmpty());
             QTRY_VERIFY(!w.keyringBusy.contains(p));
             w.logout(p);
+            QTRY_VERIFY(!w.keyringBusy.contains(p));
         }
         w.settings.sync();
         QFile settings(w.settings.fileName());

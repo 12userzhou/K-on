@@ -22,7 +22,7 @@ QList<Method> methodsFor(const QString &p) {
     QList<Method> methods{{"qr","扫码登录",scanner}};
     if(p=="tx") methods={{"qq","QQ 扫码","手机 QQ"},{"wx","微信","微信"},
                          {"mobile","QQ 音乐","QQ 音乐 App"}};
-    if(p=="kg" || p=="kugou" || p=="wy") methods.append(Method{"sms","手机号登录",{}});
+    if(p=="kugou" || p=="wy") methods.append(Method{"sms","手机号登录",{}});
     if(p=="kg" || p=="kugou") methods.append(Method{"qq","QQ 登录","手机 QQ"});
     if(webLoginAvailable(p)) {
         if(p=="bili") methods.append({{"web-sms","手机号登录",{}},{"web-qq","QQ 登录",{}},{"web-wx","微信登录",{}}});
@@ -114,7 +114,7 @@ void Window::login(QString p,std::function<void()> after) {
     tabLayout->setSpacing(3);
     auto *group=new QButtonGroup(dialog);
     const bool kugou=p=="kg" || p=="kugou";
-    QString defaultMethod=kugou?"sms":"qr";
+    QString defaultMethod=p=="kugou"?"sms":"qr";
 #ifdef QINGYIN_EMBEDDED
     if(p=="wy") defaultMethod="sms";
     if(webLoginAvailable(p) && (p=="bili" || p=="tx")) defaultMethod=p=="bili"?"web-sms":"web";
@@ -199,7 +199,6 @@ void Window::login(QString p,std::function<void()> after) {
     smsLayout->addWidget(accountsBox);
     smsLayout->addWidget(manualId);
     smsLayout->addWidget(submit);
-    if(p=="kg") smsLayout->addWidget(message("短信可能署名「酷狗音乐」。请核对登录用途。","smsOrigin"));
     smsLayout->addWidget(message("手机号和验证码仅用于本次"+nameOf(p)+"登录，轻音不会保存。","muted"));
     smsLayout->addStretch();
     pages->addWidget(smsPage);
@@ -225,7 +224,7 @@ void Window::login(QString p,std::function<void()> after) {
                              "请核对手机上的账号和设备提示，再确认登录。","muted");
     lay->addWidget(hint);
 #ifdef QINGYIN_KEYRING
-    lay->addWidget(message("登录后自动保存在此设备，退出账号时清除。不会保存密码或短信验证码。","muted"));
+    lay->addWidget(message("登录状态保存在此设备，退出账号时清除。","muted"));
 #else
     lay->addWidget(message("此构建未启用系统安全存储，退出后需重新登录。","muted"));
 #endif
@@ -429,7 +428,7 @@ void Window::login(QString p,std::function<void()> after) {
             if(sending) {
                 if(r["ok"].toBool() && r["sent"].toBool()) {
                     smsCooldown.insert(p,QDeadlineTimer(60000));
-                    state->setText(p=="kg"?"已请求概念版登录，请查收酷狗短信。":"验证码已发送，请查看手机短信。");
+                    state->setText("验证码已发送，请查看手机短信。");
                 } else {
                     if(r["code"]=="phone-invalid" || r["code"]=="verify" || r["code"]=="sms-failed")
                         smsCooldown.remove(p);
@@ -441,7 +440,7 @@ void Window::login(QString p,std::function<void()> after) {
             }
             const auto auth=r["auth"].toObject();
             if(!r["ok"].toBool() || auth["session"].toObject().isEmpty()) {
-                if(sms && r["code"]=="multi-account" && (p=="kg" || p=="kugou")) {
+                if(sms && r["code"]=="multi-account" && p=="kugou") {
                     clearChoice();
                     for(const auto &entry:r["choices"].toArray()) {
                         const auto id=entry.toString();
@@ -512,7 +511,7 @@ void Window::login(QString p,std::function<void()> after) {
             state->setText("登录窗口将在 5 分钟后关闭。授权后轻音会验证账号。");
             launch->setFocus();
         } else if(sms) {
-            state->setText(p=="kg"?"请使用绑定酷狗概念版的手机号。":"请输入已绑定账号的手机号。");
+            state->setText("请输入已绑定账号的手机号。");
             updateSms();
             tick->start();
             phone->setFocus();

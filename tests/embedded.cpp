@@ -330,11 +330,18 @@ private slots:
         w.resize(360,640);
         w.show();
         for(int i=0;i<12;++i) {
-            w.choose(i%2?"kg":"wy");
+            w.choose(i%2?"kg":(i%4?"kugou":"wy"));
             w.settings.setValue(w.source+"/method","sms");
             w.loginButton->click();
             QPointer<QDialog> dialog=w.loginDialog;
             QVERIFY(dialog && dialog->isVisible() && !dialog->isWindow());
+            auto *picker=dialog->findChild<QComboBox *>();
+            QVERIFY(picker);
+            if(w.source=="kg") {
+                QCOMPARE(picker->currentData().toString(),QString("qr"));
+                QCOMPARE(picker->findData("sms"),-1);
+                QVERIFY(picker->findData("qq")>=0);
+            } else QCOMPARE(picker->currentData().toString(),QString("sms"));
             QCOMPARE(dialog->geometry(),w.rect());
             w.resize(i%2?360:640,i%2?640:360);
             QCOMPARE(dialog->geometry(),w.rect());

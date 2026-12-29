@@ -395,12 +395,12 @@ async function run(q,send,clients={}) {
   }
   if(q.op==='playlist-create' || q.op==='playlist-add') transfer.checkWrite(q);
   q={...q,offset:parameters(q).offset};
-  if (q.accountId!=null && (q.op!=='login' || q.loginMethod!=='sms' || !['kg','kugou'].includes(q.provider)
+  if (q.accountId!=null && (q.op!=='login' || q.loginMethod!=='sms' || q.provider!=='kugou'
       || typeof q.accountId!=='string' || !/^[1-9]\d{0,18}$/.test(q.accountId))) throw new Failure('invalid');
   if (q.op==='sms-send' || q.op==='login') {
     delete q.auth;
     if (q.op==='sms-send' || q.loginMethod==='sms') {
-      if (!['kugou','kg','wy'].includes(q.provider)) throw new Failure('unsupported');
+      if (!['kugou','wy'].includes(q.provider)) throw new Failure('unsupported');
       if (q.loginMethod!=='sms' || typeof q.phone!=='string' || !/^1[3-9]\d{9}$/.test(q.phone))
         throw new Failure('phone-invalid');
       if (q.op==='login' && (typeof q.smsCode!=='string' || !/^\d{4,8}$/.test(q.smsCode)))
