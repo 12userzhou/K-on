@@ -468,7 +468,9 @@ private slots:
         QTcpServer server;
         server.setProxy(QNetworkProxy::NoProxy);
         QVERIFY(server.listen(QHostAddress::LocalHost));
+        Window w;
         int requests=0;
+        decltype(w.playSerial) interrupted=0;
         bool changedQuality=false;
         connect(&server,&QTcpServer::newConnection,&server,[&]{
             auto *client=server.nextPendingConnection();
@@ -489,12 +491,16 @@ private slots:
                     client->write(reply);
                     // The first playable response ends mid-song, despite the
                     // advertised content length. Only loopback silence is used.
-                    client->write(bytes.mid(from,clocked && requests==2?16000*(soak?970:16):-1));
+                    // Some decoders probe the header and issue a second range
+                    // request before playback. Truncate the entire first load.
+                    if(!interrupted) interrupted=w.playSerial;
+                    const int cutoff=16000*(soak?970:16);
+                    const bool truncate=clocked && interrupted==w.playSerial;
+                    client->write(bytes.mid(from,truncate?qMax(0,cutoff-from):-1));
                 }
                 client->disconnectFromHost();
             });
         });
-        Window w;
         simulate(w);
         w.quality="high";
         w.accounts["kg"]={{"session",Obj{{"valid",1}}}};
@@ -541,9 +547,10 @@ private slots:
         w.media->errorOccurred(QMediaPlayer::NetworkError,"");
         QTRY_VERIFY(w.stream.recovering);
         w.remoteControl("pause");
-        const int pausedRequests=requests;
+        const auto pausedSerial=w.playSerial;
         QTest::qWait(850);
-        QCOMPARE(requests,pausedRequests);
+        QCOMPARE(w.playSerial,pausedSerial);
+        QVERIFY(!w.playJob && !w.stream.recovering);
         QCOMPARE(w.status(),"Paused");
         QVERIFY(w.position()>=before-300);
         w.remoteControl("play");
