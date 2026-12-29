@@ -7,6 +7,7 @@ import re
 import shutil
 import struct
 import subprocess
+import tempfile
 from zipfile import ZipFile
 
 
@@ -50,6 +51,33 @@ def check_android_elf(binary, name, min_align):
             require(align >= min_align and align & (align - 1) == 0 and (start - address) % align == 0,
                     f"Invalid {min_align // 1024} KiB PT_LOAD alignment in {name} segment {index}")
     require(loads, f"No loadable segments in {name}")
+
+
+def check_android_runtime(archive):
+    # A valid signature and aligned libraries still allow Qt to fail at dlopen
+    # when the APK carries an older NDK runtime than the prebuilt Qt libraries.
+    tool = shutil.which("readelf") or shutil.which("llvm-readelf")
+    require(tool, "Install readelf or llvm-readelf to check Android runtime symbols")
+    exports, imports = set(), set()
+    with tempfile.TemporaryDirectory() as directory:
+        library = Path(directory) / "library.so"
+        for name in archive.namelist():
+            if not name.endswith(".so"):
+                continue
+            library.write_bytes(archive.read(name))
+            table = subprocess.check_output([tool, "--dyn-syms", "--wide", library], encoding="utf-8")
+            for line in table.splitlines():
+                fields = line.split()
+                if len(fields) < 8 or fields[4] not in ("GLOBAL", "WEAK"):
+                    continue
+                symbol = fields[7].split("@")[0]
+                if fields[6] != "UND" and fields[5] in ("DEFAULT", "PROTECTED"):
+                    exports.add(symbol)
+                elif fields[6] == "UND" and fields[4] == "GLOBAL" and "6__ndk1" in symbol:
+                    imports.add(symbol)
+    require(imports, "Missing Android C++ runtime references")
+    missing = sorted(imports - exports)
+    require(not missing, f"Unresolved Android C++ symbols, check the Qt/NDK versions: {missing[:5]}")
 
 
 def check_android(path, signer, abi):
@@ -101,7 +129,7 @@ def check_android(path, signer, abi):
             require(re.search(r"android:foregroundServiceType\([^)]*\)=\(type 0x1[01]\)0x2\b", matches[0]),
                     "Android playback service must use only the mediaPlayback type")
     require("versionCode='4' versionName='1.2.1'" in result, "Unexpected Android version")
-    return {"libssl_3.so", "libcrypto_3.so"} | {
+    return {"libc++_shared.so", "libssl_3.so", "libcrypto_3.so"} | {
         f"lib{lib}_{abi}.so" for lib in ("qingyin", "Qt6Widgets", "Qt6Multimedia", "Qt6Network",
                                         "plugins_platforms_qtforandroid", "plugins_multimedia_ffmpegmediaplugin",
                                         "plugins_tls_qopensslbackend")}
@@ -174,6 +202,8 @@ def check(path, signer=None, abi="arm64-v8a"):
                             "Qt Android window backend still has the fatal EGL lock path")
                 if path.suffix == ".apk":
                     check_android_elf(binary, name, min_align)
+        if path.suffix == ".apk":
+            check_android_runtime(archive)
     status = "verified signed" if signer is not None else "unsigned"
     print(f"{path.name}: {status} release, {abi} player, Qt multimedia, host paths and permissions passed")
 

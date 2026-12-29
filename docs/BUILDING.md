@@ -84,7 +84,7 @@ Windows 工作流还会解压最终的 ZIP，在独立步骤中使用包内的 Q
 
 ## Android 手机、平板与电视
 
-示例使用 Linux 主机、JDK 21、Android SDK 平台 36、Build Tools 36.0.0、NDK 27.2.12479018、Qt 6.12.1 的 Linux 和 Android 套件。配置好 `JAVA_HOME`、`ANDROID_HOME` 和 `PATH`。Qt Android 需包含 Svg、Multimedia、ShaderTools，主机 Qt 需包含 ShaderTools。按目标设备选择一行，把下方的 `abi` 和 `kit` 改成对应值。
+示例使用 Linux 主机、JDK 21、Android SDK 平台 36、Build Tools 36.0.0、NDK 30.0.16248370、Qt 6.12.1 的 Linux 和 Android 套件。配置好 `JAVA_HOME`、`ANDROID_HOME` 和 `PATH`。Qt Android 需包含 Svg、Multimedia、ShaderTools，主机 Qt 需包含 ShaderTools。按目标设备选择一行，把下方的 `abi` 和 `kit` 改成对应值。
 
 | 设备 | abi | kit |
 | --- | --- | --- |
@@ -95,7 +95,7 @@ Windows 工作流还会解压最终的 ZIP，在独立步骤中使用包内的 Q
 
 ```bash
 export ANDROID_SDK_ROOT="$ANDROID_HOME"
-export ANDROID_NDK_ROOT="$ANDROID_HOME/ndk/27.2.12479018"
+export ANDROID_NDK_ROOT="$ANDROID_HOME/ndk/30.0.16248370"
 qt="$HOME/Qt/6.12.1"
 abi=arm64-v8a
 kit=android_arm64_v8a
@@ -160,7 +160,7 @@ python3 tests/android_playback.py emulator-5554 --prepare-tv
 python3 tests/mobile.py --abi arm64-v8a --signer-sha256 091b2e437a9719ae18b71a443e6d88c4d90e3d3a29d9a4c94e1d642e887b5623 K-on-1.2.1-android-arm64.apk
 ```
 
-验证其他架构时同步调整 `--abi` 和文件名。发布者应先核对构建提交和制品摘要，再运行未签名包检查。测试会检查 ZIP 对齐和所有原生库的 ELF 加载段。打包时保留 Qt 自带的 `libavformat.so`，以避免 NDK 27 的二次剥离破坏段对齐。使用受控环境中的发布密钥签名，密码由工具交互读取。
+验证其他架构时同步调整 `--abi` 和文件名。发布者应先核对构建提交和制品摘要，再运行未签名包检查。测试会使用 readelf 或 llvm-readelf 检查 C++ 运行库符号，并检查 ZIP 对齐和所有原生库的 ELF 加载段。打包时保留 Qt 自带的 `libavformat.so`，以避免 NDK 27 的二次剥离破坏段对齐。使用受控环境中的发布密钥签名，密码由工具交互读取。
 
 ```bash
 tools="$ANDROID_HOME/build-tools/36.0.0"
