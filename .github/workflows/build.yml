@@ -46,7 +46,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y ninja-build libgl1-mesa-dev libxkbcommon-dev libxcb-cursor0 \
-            libpulse0 libasound2t64 libnss3 libxcomposite1 libxrandr2 libxtst6 libxdamage1 \
+            pulseaudio pulseaudio-utils libpulse0 libasound2t64 libnss3 libxcomposite1 libxrandr2 libxtst6 libxdamage1 \
             libxkbcommon-x11-0 libgbm1 libxshmfence1 fonts-noto-cjk desktop-file-utils \
             dbus-daemon python3-gi python3-dbus playerctl
           aqt install-qt linux desktop "$QT_VERSION" linux_gcc_64 -O "$RUNNER_TEMP/Qt" \
@@ -57,6 +57,10 @@ jobs:
             -DBUILD_TESTING=ON -DQINGYIN_WEB_LOGIN=ON -DQINGYIN_NODE_EXECUTABLE="$(command -v node)"
           cmake --build build --parallel 3
           test -x build/qingyin-login
+          pulseaudio --start --exit-idle-time=-1
+          pactl load-module module-null-sink sink_name=qingyin_test
+          pactl set-default-sink qingyin_test
+          export QINGYIN_REQUIRE_AUDIO=1
           ctest --test-dir build -N | grep 'mpris'
           ctest --test-dir build --output-on-failure --no-tests=error
           desktop-file-validate assets/qingyin.desktop

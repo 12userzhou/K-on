@@ -12,6 +12,8 @@
 #include <QFileInfo>
 #include <QFileDialog>
 #include <QMessageBox>
+#include <QMediaDevices>
+#include <QAudioDevice>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QListWidget>
@@ -457,6 +459,9 @@ private slots:
     void reconnectStream() {
         QTemporaryDir dir;
         const bool soak=qEnvironmentVariableIsSet("QINGYIN_STREAM_SOAK");
+        const bool clocked=!QMediaDevices::audioOutputs().isEmpty();
+        if(soak || qEnvironmentVariableIsSet("QINGYIN_REQUIRE_AUDIO"))
+            QVERIFY2(clocked,"Real-time stream tests require an audio output");
         QFile wav(makeWav(dir.filePath("silence.wav"),soak?1400:60));
         QVERIFY(wav.open(QIODevice::ReadOnly));
         const auto bytes=wav.readAll();
@@ -484,7 +489,7 @@ private slots:
                     client->write(reply);
                     // The first playable response ends mid-song, despite the
                     // advertised content length. Only loopback silence is used.
-                    client->write(bytes.mid(from,requests==2?16000*(soak?970:16):-1));
+                    client->write(bytes.mid(from,clocked && requests==2?16000*(soak?970:16):-1));
                 }
                 client->disconnectFromHost();
             });
@@ -499,21 +504,27 @@ private slots:
         w.queue.rows={item,song(2)};
         w.selectTrack(0);
         QTRY_VERIFY_WITH_TIMEOUT(w.status()=="Playing" && w.canSeek(),12000);
-        const auto initial=w.playSerial;
-        QTRY_VERIFY_WITH_TIMEOUT(w.playSerial>initial && w.status()=="Playing" && w.canSeek(),
-                                 soak?1020000:30000);
-        QVERIFY(requests>=3);
-        QVERIFY(w.position()>500);
-        QCOMPARE(w.track,0);
-        if(soak) {
-            QTRY_VERIFY_WITH_TIMEOUT(w.position()>1210000,350000);
-            qInfo("Sustained playback beyond 20 minutes with a truncated response");
+        QVERIFY(requests>=2);
+        QVERIFY(!changedQuality);
+        if(clocked) {
+            const auto initial=w.playSerial;
+            QTRY_VERIFY_WITH_TIMEOUT(w.playSerial>initial && w.status()=="Playing" && w.canSeek(),
+                                     soak?1020000:30000);
+            QVERIFY(requests>=3);
+            QVERIFY(w.position()>500);
+            QCOMPARE(w.track,0);
+            if(soak) {
+                QTRY_VERIFY_WITH_TIMEOUT(w.position()>1210000,350000);
+                qInfo("Sustained playback beyond 20 minutes with a truncated response");
+            }
         }
         // The next scenario is a new play request, with its own retry budget.
         w.selectTrack(0);
         QTRY_VERIFY(w.status()=="Playing" && w.canSeek());
         w.seek(16000);
-        QTRY_VERIFY(w.position()>16100);
+        // Without an output the backend can seek but has no advancing clock.
+        QTRY_VERIFY(w.position()>=16000);
+        if(clocked) QTRY_VERIFY(w.position()>16100);
         const auto before=w.position();
         const auto serial=w.playSerial;
         w.quality="standard";
@@ -547,6 +558,33 @@ private slots:
         QTRY_VERIFY(w.status()=="Stopped");
         QVERIFY(!w.stream.recovering);
         QVERIFY(w.notice->text().contains("格式"));
+    }
+    void missingAudioOnAdvance() {
+        Window w;
+        simulate(w);
+        w.accounts["kg"]={{"session",Obj{{"valid",1}}}};
+        auto item=song(2);
+        item["id"]="not-playable";
+        w.queue.rows={song(1),item};
+        w.selectTrack(0,QMediaPlayer::StoppedState);
+        w.changeTrack(1,Window::Advance::Automatic);
+        QCOMPARE(w.track,1);
+        QTRY_VERIFY(w.stream.recovering);
+        QCOMPARE(w.stream.retries,1);
+        const auto serial=w.playSerial;
+        QTRY_VERIFY(!w.stream.recovering && !w.playJob);
+        QCOMPARE(w.playSerial,serial+2); // reload and final stop
+        QCOMPARE(w.track,1);
+        QVERIFY(w.notice->text().contains("完整音频"));
+        for(const auto code:{"preview","region-restricted"}) {
+            w.queue.rows[1]["id"]=code;
+            w.selectTrack(1);
+            const auto request=w.playSerial;
+            QTRY_VERIFY(!w.playJob);
+            QCOMPARE(w.playSerial,request+1);
+            QVERIFY(!w.stream.recovering);
+            QCOMPARE(w.status(),"Stopped");
+        }
     }
     void retryCancellation() {
         Window w;

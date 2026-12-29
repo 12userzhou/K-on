@@ -19,7 +19,7 @@ QString Bridge::errorText(const Obj &r, const QString &p) {
     if (c == "expired") return "二维码已过期，请刷新后扫码。";
     if (c == "verify") return "平台要求额外验证，请在手机官方应用里完成验证。";
     if (c == "preview") return "当前账号只能试听这首歌，请在手机上核对会员权益。";
-    if (c == "not-playable") return "没有可播放的完整音频，可能受会员、版权或格式限制。可尝试降低音质。";
+    if (c == "not-playable") return "平台未提供完整音频，请检查歌曲版权、账号权益或所选音质。";
     if (c == "refused") return "平台暂未接受请求（" + r["number"].toString() + "），请稍后重试。";
     if (c == "timeout" || c=="network") return "连接平台失败，请检查网络后重试。";
     if (c == "invalid" || c == "invalid-response") return "平台返回的数据无法识别，可能需要更新接口。";

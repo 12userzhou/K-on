@@ -95,6 +95,10 @@ process.stdin.on('end',()=>{
     console.log(JSON.stringify({ok:true,url,quality:q.quality}));
     return;
   }
+  if(q.op==='audio' && ['not-playable','preview','region-restricted'].includes(q.item?.id)) {
+    console.log(JSON.stringify({ok:false,code:q.item.id}));
+    return;
+  }
   if(q.op==='audio' && q.item?.id==='offline') {
     console.log(JSON.stringify({ok:false,code:'network'}));
     return;

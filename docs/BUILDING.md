@@ -34,7 +34,7 @@ npm --prefix mobile ci --ignore-scripts --no-fund --no-audit
 | `playlist` | 多平台链接、文本和文件解析、匹配评分、分页、模拟账号写入和权限检查 |
 | `mpris` | 独立 D-Bus、播放控制、元数据、多实例和退出 |
 
-在线重连测试只使用回环地址和生成的静音 WAV。常规测试模拟 503 和提前断流。长测会在 970 秒音频处截断响应，检查恢复后进度超过 20 分钟。Linux 下单独运行长测，避免常规 CTest 的超时限制。
+在线重连测试只使用回环地址和生成的静音 WAV。常规测试模拟 503、切歌时地址缺失、网络错误和取消重连。有音频输出时还会实测响应提前截断。Linux CI 使用虚拟输出并设置 QINGYIN_REQUIRE_AUDIO=1，缺少输出时会报告失败。长测会在 970 秒音频处截断响应，检查恢复后进度超过 20 分钟。Linux 下单独运行长测，避免常规 CTest 的超时限制。
 
 ```bash
 QT_QPA_PLATFORM=offscreen QT_LOGGING_RULES='qt.multimedia.*=false;qt.network.*=false' QTEST_FUNCTION_TIMEOUT=1600000 QINGYIN_STREAM_SOAK=1 build/gui_tests reconnectStream

@@ -376,7 +376,11 @@ void Window::loadCurrent() {
         if(expireLogin(p,r,auth)) return;
         if(!r["ok"].toBool()) {
             const auto code=r["code"].toString();
-            if((code=="network" || code=="timeout" || code=="lx-network") && retryStream()) return;
+            // A provider can return an empty URL when advancing the queue.
+            // Ask once more at the same quality. Explicit denial, preview and
+            // authentication errors must still stop immediately.
+            const bool missingUrl=code=="not-playable" && !stream.retries;
+            if((missingUrl || code=="network" || code=="timeout" || code=="lx-network") && retryStream()) return;
             failPlayback(Bridge::errorText(r,p));return;
         }
         const QUrl url(r["url"].toString(),QUrl::StrictMode);
