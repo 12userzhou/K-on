@@ -82,7 +82,11 @@ SpotifyLogin::SpotifyLogin(QWidget *parent) : QDialog(parent),bridge(this) {
     auto *close=new QPushButton("关闭");
     close->setAutoDefault(false);
     connect(close,&QPushButton::clicked,this,&QDialog::reject);
+#ifdef QINGYIN_PHONE
+    pinDismiss(this,close);
+#else
     row->addWidget(close);
+#endif
 #endif
     for(auto *b:{action,official,dashboard}) b->setCursor(Qt::PointingHandCursor);
     action->setDefault(true);
@@ -135,6 +139,10 @@ void SpotifyLogin::reset(const QString &message) {
     launched=false;
     client->setEnabled(true);
     status->setText(message.isEmpty()?"需要有权使用该应用的 Spotify 账号。":message);
+#ifdef QINGYIN_PHONE
+    findChild<QPushButton *>("dismiss")->setText("关闭");
+    action->show();
+#endif
     action->setText("在浏览器中授权");
 }
 void SpotifyLogin::authorize() {
@@ -144,7 +152,12 @@ void SpotifyLogin::authorize() {
         client->setFocus();
         return;
     }
+#ifdef QINGYIN_PHONE
+    findChild<QPushButton *>("dismiss")->setText("取消");
+    action->hide();
+#else
     action->setText("取消授权");
+#endif
     client->setEnabled(false);
     status->setText("正在启动授权…");
     job=bridge.request({{"op","spotify-login"},{"provider","spotify"},{"clientId",id}},[this,id](const Obj &r){
@@ -169,6 +182,10 @@ void SpotifyLogin::signedIn(const Obj &r) {
     const auto name=r["name"].toString().trimmed();
     const int seconds=r["expiresIn"].toInt();
     if(name.isEmpty() || seconds<1 || seconds>3600) {reset("无法确认账号，请重试。");return;}
+#ifdef QINGYIN_PHONE
+    findChild<QPushButton *>("dismiss")->setText("关闭");
+    action->show();
+#endif
     status->setText("已登录  ·  "+name.left(80));
     action->setText("退出账号");
     expiry.start(seconds*1000);

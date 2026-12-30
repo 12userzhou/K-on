@@ -24,6 +24,7 @@ QList<Method> methodsFor(const QString &p) {
                          {"mobile","QQ 音乐","QQ 音乐 App"}};
     if(p=="kugou" || p=="wy") methods.append(Method{"sms","手机号登录",{}});
     if(p=="kg" || p=="kugou") methods.append(Method{"qq","QQ 登录","手机 QQ"});
+    if(p=="kg") methods.append(Method{"kg-wechat","微信账号 · 概念版扫码","酷狗音乐概念版"});
     if(webLoginAvailable(p)) {
         if(p=="bili") methods.append({{"web-sms","手机号登录",{}},{"web-qq","QQ 登录",{}},{"web-wx","微信登录",{}}});
         else if(p=="tx") methods.append(Method{"web","QQ 账号",{}});
@@ -259,7 +260,11 @@ void Window::login(QString p,std::function<void()> after) {
     actions->addWidget(official);
     actions->addStretch();
     actions->addWidget(retry);
+#ifdef QINGYIN_PHONE
+    pinDismiss(dialog,cancel);
+#else
     actions->addWidget(cancel);
+#endif
     lay->addLayout(actions);
     connect(cancel,&QPushButton::clicked,dialog,&QDialog::reject);
     auto confirmation=std::make_shared<AppConfirmation>();
@@ -324,16 +329,31 @@ void Window::login(QString p,std::function<void()> after) {
     connect(code,&QLineEdit::textChanged,dialog,updateSms);
 
     const auto accept=[this,p,dialog,after](const Obj &auth,const QString &method){
-        settings.setValue(p+"/method",method);
-        expiredAccounts.remove(p);
-        accounts.insert(p,auth);
+        auto finish=[this,p,dialog,after,method,auth]{
+            if(loginDialog!=dialog) return;
+            settings.setValue(p+"/method",method);
+            expiredAccounts.remove(p);
+            accounts.insert(p,auth);
 #ifdef QINGYIN_KEYRING
-        saveAuth(p,auth);
+            saveAuth(p,auth);
 #endif
-        dialog->accept();
-        updateAccount();
-        if(source==p && page.op=="library") query();
-        if(after) after();
+            dialog->accept();
+            updateAccount();
+            if(source==p && page.op=="library") query();
+            if(after) after();
+        };
+#if defined(Q_OS_ANDROID) || defined(Q_OS_HARMONY)
+        // Do not tear down the login surface or start another page while the
+        // external app owns the foreground. Rejecting the sheet cancels this.
+        if(QGuiApplication::applicationState()!=Qt::ApplicationActive) {
+            dialog->setEnabled(false);
+            connect(qApp,&QGuiApplication::applicationStateChanged,dialog,[dialog,finish](Qt::ApplicationState state){
+                if(state==Qt::ApplicationActive) QTimer::singleShot(0,dialog,finish);
+            });
+            return;
+        }
+#endif
+        finish();
     };
     connect(launch,&QPushButton::clicked,dialog,[this,p,dialog,state,launch,accept,group,methods]{
         const auto method=methods.at(group->checkedId());
@@ -374,7 +394,8 @@ void Window::login(QString p,std::function<void()> after) {
         bridge.abort(loginJob);
         resetApp();
         auto params=args(p,sending?"sms-send":"login");
-        params["loginMethod"]=method.id;
+        // A WeChat-linked account still needs approval in the official Concept app.
+        params["loginMethod"]=method.id=="kg-wechat"?QString("qr"):method.id;
         if(sms) {
             params["phone"]=phone->text();
             if(sending) {
@@ -390,7 +411,8 @@ void Window::login(QString p,std::function<void()> after) {
             state->setText(sending?"正在请求验证码…":"正在登录…");
         } else {
             pic->setText("正在获取二维码…");
-            state->setText("使用"+method.scanner+"扫码并确认");
+            state->setText(method.id=="kg-wechat"?"先在酷狗音乐概念版用微信登录，再用概念版扫码确认。请勿用微信直接扫此码。":
+                           "使用"+method.scanner+"扫码并确认");
             retry->setEnabled(false);
         }
         loginJob=bridge.request(params,[this,p,pic,state,retry,dialog,accept,
@@ -407,7 +429,7 @@ void Window::login(QString p,std::function<void()> after) {
                     bridge.abort(loginJob);pic->setText("二维码无效");
                 } else pic->setPixmap(qr.scaled(220,220,Qt::KeepAspectRatio,Qt::FastTransformation));
 #ifdef Q_OS_ANDROID
-                if(loginJob && !television) *confirmation=AppConfirmation::parse(p,r["confirmation"].toString());
+                if(loginJob && !television && method.id!="kg-wechat") *confirmation=AppConfirmation::parse(p,r["confirmation"].toString());
                 if(!confirmation->package.isEmpty()) {
                     pic->hide();openApp->show();showCode->show();
                     showCode->setText(p=="bd"?"本机不装波点，用另一台设备扫码":"改用扫码");

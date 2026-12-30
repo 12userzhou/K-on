@@ -70,7 +70,8 @@ public:
         bar->addWidget(heading,1);
         auto *cancel=new QPushButton("取消");
         cancel->setAutoDefault(false);
-        cancel->setMinimumHeight(40);
+        cancel->setObjectName("dismiss");
+        cancel->setFixedSize(76,42);
         bar->addWidget(cancel);
         layout->addLayout(bar);
         auto *list=new QListWidget;
@@ -141,16 +142,39 @@ QComboBox *choiceBox() {
 #endif
 }
 
-bool confirmRemoval(QWidget *parent,const QString &title,const QString &message) {
+bool confirmAction(QWidget *parent,const QString &title,const QString &message,const QString &accept) {
+#ifdef QINGYIN_PHONE
+    QDialog dialog(parent);
+    dialog.setWindowTitle(title);
+    auto *body=dialogBody(&dialog,{420,300});
+    auto *cancel=new QPushButton("取消");
+    cancel->setAutoDefault(false);
+    pinDismiss(&dialog,cancel);
+    QObject::connect(cancel,&QPushButton::clicked,&dialog,&QDialog::reject);
+    for(auto text:{title,message}) {
+        auto *line=new QLabel(text);
+        line->setTextFormat(Qt::PlainText);
+        line->setWordWrap(true);
+        body->addWidget(line);
+    }
+    auto *confirm=new QPushButton(accept);
+    confirm->setAutoDefault(false);
+    confirm->setMinimumHeight(44);
+    body->addWidget(confirm);
+    QObject::connect(confirm,&QPushButton::clicked,&dialog,&QDialog::accept);
+    cancel->setFocus();
+    return dialog.exec()==QDialog::Accepted;
+#else
     QMessageBox box(QMessageBox::Question,title,message,QMessageBox::Yes|QMessageBox::Cancel,parent);
     box.setTextFormat(Qt::PlainText);
     box.setDefaultButton(QMessageBox::Cancel);
     box.button(QMessageBox::Cancel)->setText("取消");
-    box.button(QMessageBox::Yes)->setText("删除");
+    box.button(QMessageBox::Yes)->setText(accept);
 #ifdef QINGYIN_EMBEDDED
     for(auto *button:box.buttons()) button->setMinimumSize(76,44);
 #endif
     return box.exec()==QMessageBox::Yes;
+#endif
 }
 
 QVBoxLayout *dialogBody(QDialog *dialog,QSize preferred) {
@@ -186,6 +210,19 @@ QVBoxLayout *dialogBody(QDialog *dialog,QSize preferred) {
 #endif
 }
 
+#ifdef QINGYIN_PHONE
+void pinDismiss(QDialog *dialog,QPushButton *button) {
+    auto *layout=static_cast<QVBoxLayout *>(dialog->layout());
+    auto *line=new QHBoxLayout;
+    line->setContentsMargins(10,3,10,0);
+    line->addStretch();
+    button->setObjectName("dismiss");
+    button->setFixedSize(76,42);
+    line->addWidget(button);
+    layout->insertLayout(0,line);
+}
+#endif
+
 Colors colors() {
     const bool dark=qApp->styleHints()->colorScheme()==Qt::ColorScheme::Dark ||
         (qApp->styleHints()->colorScheme()==Qt::ColorScheme::Unknown &&
@@ -209,6 +246,11 @@ QString styleSheet(const Colors &c) {
         QLabel#muted { color: @muted; font-size: 12px; }
         QLabel#warn { color: @warning; background: @panel; border-radius: 7px; padding: 6px 10px; font-size: 13px; }
         QWidget#line { background: @line; }
+        QFrame#settingsGroup { background:@panel; border-radius:12px; }
+        QPushButton#settingsAction {text-align:left; color:@text; font-size:14px; padding:0 4px;}
+        QPushButton#settingsAction:disabled {color:@muted;}
+        QFrame#settingsGroup QSpinBox {background:@inner; border-radius:8px; padding:0 8px;}
+        QFrame#settingsGroup QComboBox {background:@inner;}
         QFrame#tabs { background: @panel; border: 1px solid @line; border-radius: 10px; }
         QPushButton { border:none; background:transparent; color:@second; border-radius:7px;
                       padding:0 9px; min-height:30px; font-size:13px; }

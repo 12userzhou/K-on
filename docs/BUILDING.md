@@ -67,7 +67,7 @@ cmake --build build-embedded --parallel 4
 ctest --test-dir build-embedded --output-on-failure --no-tests=error
 ```
 
-可选的 `QT_QPA_PLATFORM=offscreen QINGYIN_LIVE=1 build-embedded/embedded_tests` 会访问公开目录、读取波点推荐歌单、测试网易云歌单向 QQ 音乐匹配、初始化登录并取消。不会发送短信或写入真实歌单。平台可能限流或要求额外验证。这项检查无法代替 Android 应用跳转、官网授权或鸿蒙真机测试。
+可选的 `QT_QPA_PLATFORM=offscreen QINGYIN_LIVE=1 build-embedded/embedded_tests` 会访问公开目录、读取波点推荐歌单、测试网易云歌单向 QQ 音乐匹配、初始化登录并取消。不会发送短信或写入真实歌单。平台可能限流或要求额外验证。这项检查无法代替 Android 应用跳转、官网授权或鸿蒙真机测试。额外设置 `QINGYIN_CHECK_ART=1` 可在 `publicCatalog` 中检查公开封面下载和解码。请勿在联网登录测试中开启截图。
 
 ## Windows x64
 

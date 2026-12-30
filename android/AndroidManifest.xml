@@ -40,7 +40,7 @@
             android:windowSoftInputMode="adjustResize"
             android:configChanges="orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden" />
         <activity android:name="org.qtproject.qt.android.bindings.QtActivity"
-            android:exported="true" android:launchMode="singleTop"
+            android:exported="true" android:launchMode="singleTask"
             android:configChanges="orientation|uiMode|screenLayout|screenSize|smallestScreenSize|layoutDirection|locale|fontScale|keyboard|keyboardHidden|navigation|mcc|mnc|density">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

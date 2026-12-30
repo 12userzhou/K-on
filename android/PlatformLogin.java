@@ -151,7 +151,7 @@ public final class PlatformLogin extends Activity {
             web.clearHistory();
             web.clearCache(true);
             web.clearFormData();
-            ((ViewGroup) web.getParent()).removeView(web);
+            if (web.getParent() instanceof ViewGroup) ((ViewGroup) web.getParent()).removeView(web);
             web.destroy();
             web = null;
             CookieManager.getInstance().removeAllCookies(null);
@@ -247,9 +247,9 @@ public final class PlatformLogin extends Activity {
         }
         LinearLayout bar = new LinearLayout(this);
         frame.addView(bar);
-        button(bar, siteOnly ? "关闭官网" : "取消", v -> complete("cancelled"));
         button(bar, "重试", v -> { opened = false; web.loadUrl(origin); });
         if (!siteOnly) button(bar, "授权轻音", v -> approve()).setTextColor(Color.rgb(5, 113, 90));
+        button(bar, siteOnly ? "关闭官网" : "取消", v -> complete("cancelled"));
         label = new TextView(this);
         label.setTextSize(13);
         label.setText(siteOnly ? "本次登录仅在官网生效，关闭后清除。" : "请在官网登录。点「授权轻音」才会把本次登录用于轻音。");
@@ -277,6 +277,17 @@ public final class PlatformLogin extends Activity {
             @Override public boolean onConsoleMessage(android.webkit.ConsoleMessage message) { return true; }
         });
         web.setWebViewClient(new WebViewClient() {
+            @Override public boolean onRenderProcessGone(WebView view, android.webkit.RenderProcessGoneDetail detail) {
+                if (view == web) {
+                    web = null;
+                    if (view.getParent() instanceof ViewGroup) ((ViewGroup) view.getParent()).removeView(view);
+                    view.destroy();
+                    CookieManager.getInstance().removeAllCookies(null);
+                    WebStorage.getInstance().deleteAllData();
+                    complete("web-failed");
+                }
+                return true;
+            }
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 Uri uri = request.getUrl();
                 if ("https".equals(uri.getScheme()))

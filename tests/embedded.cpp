@@ -2,12 +2,18 @@
 #include "lyrics.hpp"
 #include "tvfiles.hpp"
 #include <QDir>
+#include <QFileDialog>
+#include "phone.hpp"
 #include <QStandardPaths>
 #include "appconfirmation.hpp"
 #include "spotify.hpp"
 #include <QApplication>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QScrollArea>
+#include <QStackedWidget>
+#include <QScrollBar>
+#include <QSpinBox>
 #include <QSignalSpy>
 #include <QMenu>
 #include <QJsonArray>
@@ -291,6 +297,225 @@ private slots:
         QTRY_VERIFY(!qApp->activeModalWidget());
         QCOMPARE(chosen,music.filePath("list.txt"));
     }
+    void fingerScroll() {
+        Window w;
+        w.resize(360,640);
+        w.show();
+        Page p;
+        p.provider=p.op="local";
+        for(int i=0;i<60;++i)
+            p.rows.append({{"provider","local"},{"id",QString::number(i)},{"title",QString("曲目 %1").arg(i)}});
+        w.navigate(p);
+        auto *v=w.list->viewport();
+        auto *bar=w.list->verticalScrollBar();
+        QTRY_VERIFY(v->isVisible() && bar->maximum()>300);
+        auto *device=QTest::createTouchDevice();
+        const QPoint start(80,130),delta(0,64);
+        auto touch=QTest::touchEvent(v,device,false);
+        touch.press(0,start,v).commit();
+        touch.move(0,start-delta,v).commit();
+        touch.release(0,start-delta,v).commit();
+        QTRY_COMPARE(bar->value(),64);
+        QTest::qWait(200);
+        QCOMPARE(bar->value(),64);
+        QVERIFY(w.queue.rows.isEmpty());
+        for(const int x:{15,85,v->width()-10}) {
+            bar->setValue(0);
+            const QPoint point(x,75);
+            touch.press(0,point,v).commit();
+            touch.move(0,point+delta,v).commit();
+            touch.release(0,point,v).commit();
+            QCOMPARE(bar->value(),0);
+            QVERIFY(w.queue.rows.isEmpty());
+            QTest::mousePress(v,Qt::LeftButton,{},point);
+            QTest::mouseMove(v,point-delta);
+            QTest::mouseRelease(v,Qt::LeftButton,{},point-delta);
+            QCOMPARE(bar->value(),64);
+            QVERIFY(w.queue.rows.isEmpty());
+        }
+        bar->setValue(0);
+        const QPoint add(v->width()-16,24);
+        touch.press(0,add,v).commit();
+        QVERIFY(w.queue.rows.isEmpty());
+        touch.release(0,add,v).commit();
+        QCOMPARE(w.queue.rows.size(),1);
+        QCOMPARE(w.track,-1);
+        touch.press(0,start,v).commit();
+        QCOMPARE(w.track,-1);
+        touch.release(0,start,v).commit();
+        QCOMPARE(w.track,2);
+        w.stop();
+    }
+    void lyricsTouch() {
+        LyricsPage page;
+        page.resize(340,560);
+        page.show();
+        QString lrc;
+        for(int i=0;i<50;++i) lrc+=QString("[00:%1]测试歌词\n").arg(i,2,10,QChar('0'));
+        page.setLyrics(lrc,0);
+        auto *list=page.findChild<QListWidget *>("lyricLines");
+        auto *view=list->viewport();
+        QTRY_VERIFY(list->verticalScrollBar()->maximum()>100);
+        QSignalSpy seek(&page,&LyricsPage::seekRequested);
+        auto *device=QTest::createTouchDevice();
+        auto touch=QTest::touchEvent(view,device,false);
+        const QPoint point(110,150);
+        touch.press(0,point,view).commit();
+        touch.move(0,point-QPoint(0,60),view).commit();
+        touch.release(0,point-QPoint(0,60),view).commit();
+        QCOMPARE(seek.size(),0);
+        const auto row=list->visualItemRect(list->item(6)).center();
+        touch.press(0,row,view).commit();
+        touch.release(0,row,view).commit();
+        QCOMPARE(seek.size(),1);
+        QCOMPARE(seek.at(0).at(0).toLongLong(),6000);
+    }
+    void mobileOfflineMenu() {
+        Window w;
+        w.resize(360,640);
+        w.show();
+        bool download=false,cache=false;
+        auto inspect=[&]{
+            auto *menu=qobject_cast<QMenu *>(QApplication::activePopupWidget());
+            if(!menu) return;
+            for(auto *action:menu->actions()) {
+                download|=action->text().startsWith("下载");
+                cache|=action->text().startsWith("缓存") && action->text().contains("歌曲");
+            }
+            menu->close();
+        };
+        w.menuButton->click();
+        QTRY_VERIFY(w.settingsPage && w.settingsPage->isVisible());
+        QCOMPARE(w.pages->currentWidget(),w.settingsPage);
+        QVERIFY(!QApplication::activePopupWidget());
+        for(auto *action:w.settingsPage->findChildren<QPushButton *>()) {
+            download|=action->text().startsWith("下载");
+            cache|=action->text().contains("缓存歌曲");
+        }
+        QVERIFY(download && !cache);
+        snapshot(&w,"settings-page");
+        auto *limit=w.settingsPage->findChild<QSpinBox *>();
+        QVERIFY(limit);
+        limit->setValue(32);
+        for(auto *button:w.settingsPage->findChildren<QPushButton *>())
+            if(button->text()=="保存") button->click();
+        QCOMPARE(w.cacheLimit(),32);
+        QTest::keyClick(&w,Qt::Key_Back);
+        QVERIFY(!w.settingsPage);
+        QCOMPARE(w.pages->currentIndex(),0);
+        download=cache=false;
+        Page page;
+        page.provider="kg";page.op="local";
+        page.rows.append({{"id","1"},{"provider","kg"},{"title","测试歌曲"}});
+        w.navigate(page);
+        QTRY_COMPARE(w.list->count(),1);
+        QTimer::singleShot(25,&w,inspect);
+        emit w.list->customContextMenuRequested(w.list->visualItemRect(w.list->item(0)).center());
+        QVERIFY(download && !cache);
+    }
+    void mobileConfigRoundTrip() {
+        Window w;
+        w.resize(360,640);w.show();
+        w.settings.setValue("activeSource","excluded");
+        w.quality="lossless";w.setMode(2);w.setCacheLimit(64);
+        w.phoneSettings();
+        auto *dialog=w.findChild<QDialog *>("syncDialog");
+        QVERIFY(dialog);
+        auto *close=dialog->findChild<QPushButton *>("dismiss");
+        QVERIFY(close);
+        const auto origin=close->mapTo(dialog,QPoint());
+        auto press=[dialog](const QString &label){
+            for(auto *b:dialog->findChildren<QPushButton *>())
+                if(b->text()==label && b->isVisible() && b->isEnabled()) {b->click();return;}
+            QFAIL("Unavailable action");
+        };
+        QTemporaryDir dir;
+        const auto path=dir.filePath("settings.json");
+        auto choose=[&](const QString &label){
+            press(label);
+            QPointer<QFileDialog> picker=dialog->findChild<QFileDialog *>();
+            QVERIFY(picker);
+            picker->setDirectory(dir.path());
+            auto *name=picker->findChild<QLineEdit *>("fileNameEdit");
+            QVERIFY(name);
+            name->setText(path);
+            QMetaObject::invokeMethod(picker,"accept",Qt::QueuedConnection);
+            QTRY_VERIFY(!picker);
+        };
+        choose("导出配置");
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QCOMPARE(file.readAll(),Phone::encode("lossless",2,64));
+        file.close();
+        w.quality="high";w.setMode(3);w.setCacheLimit(0);
+        choose("导入配置");
+        QCOMPARE(close->text(),"取消");
+        QCOMPARE(close->mapTo(dialog,QPoint()),origin);
+        close->click();
+        QCOMPARE(w.mode(),3);
+        QCOMPARE(w.cacheLimit(),0);
+        QCOMPARE(close->text(),"关闭");
+        QCOMPARE(close->mapTo(dialog,QPoint()),origin);
+        choose("导入配置");
+        press("确认应用");
+        QCOMPARE(w.mode(),2);
+        QCOMPARE(w.quality,"lossless");
+        QCOMPARE(w.cacheLimit(),64);
+        QCOMPARE(w.settings.value("activeSource").toString(),"excluded");
+        close->click();
+    }
+    void phoneConfirmCancel() {
+        Window w;
+        w.resize(360,640);w.show();
+        bool found=false;
+        QTimer::singleShot(20,&w,[&]{
+            auto *box=QApplication::activeModalWidget();
+            if(!box) return;
+            auto *cancel=box->findChild<QPushButton *>("dismiss");
+            if(!cancel) {box->close();return;}
+            const auto point=cancel->mapTo(box,QPoint());
+            found=point.x()>box->width()/2 && point.y()<20 && cancel->text()=="取消";
+            cancel->click();
+        });
+        QVERIFY(!confirmAction(&w,"开启缓存","确认开启缓存？","开启缓存"));
+        QVERIFY(found);
+    }
+    void mobileSettings() {
+        Window w;
+        w.resize(320,520);
+        w.show();
+        w.choose("kw");
+        QCOMPARE(w.emptyAction,"site");
+        w.phoneSettings();
+        QPointer<QDialog> d=w.findChild<QDialog *>("syncDialog");
+        QTRY_VERIFY(d && d->isVisible());
+        auto *close=d->findChild<QPushButton *>("dismiss");
+        auto *spin=d->findChild<QSpinBox *>();
+        QVERIFY(close && spin);
+        auto *body=d->findChild<QWidget *>("dialogBody");
+        QVERIFY(body && body->width()<=d->width());
+        snapshot(d,"cache-settings");
+        const auto pos=close->mapTo(d,QPoint());
+        QVERIFY(pos.x()>d->width()/2 && pos.y()<20);
+        auto *scroll=d->findChild<QScrollArea *>();
+        scroll->verticalScrollBar()->setValue(scroll->verticalScrollBar()->maximum());
+        QCOMPARE(pos,close->mapTo(d,QPoint()));
+        spin->setValue(384);
+        for(auto *button:d->findChildren<QPushButton *>()) if(button->text()=="保存") button->click();
+        QCOMPARE(w.cacheLimit(),384);
+        close->click();
+        QTRY_VERIFY(!d);
+        w.choose("lx");
+        w.loginButton->click();
+        QTRY_VERIFY(w.sourceManager);
+        QVERIFY(w.sourceManager->findChild<QPushButton *>("dismiss"));
+        QVERIFY(!w.sourceManager->findChild<QComboBox *>("offlineRights"));
+        snapshot(w.sourceManager,"offline-source");
+        bool link=false;
+        for(auto *button:w.sourceManager->findChildren<QPushButton *>()) link|=button->text().contains("链接导入");
+        QVERIFY(link);
+        w.sourceManager->reject();
+    }
     void touchSheetLifecycle() {
         Window w;
         w.resize(360,640);
@@ -341,6 +566,9 @@ private slots:
                 QCOMPARE(picker->currentData().toString(),QString("qr"));
                 QCOMPARE(picker->findData("sms"),-1);
                 QVERIFY(picker->findData("qq")>=0);
+                QVERIFY(picker->findData("kg-wechat")>=0);
+                picker->setCurrentIndex(picker->findData("kg-wechat"));
+                QVERIFY(w.loginJob);
             } else QCOMPARE(picker->currentData().toString(),QString("sms"));
             QCOMPARE(dialog->geometry(),w.rect());
             w.resize(i%2?360:640,i%2?640:360);
@@ -488,7 +716,7 @@ private slots:
         auto *job=bridge.request({{"op","login"},{"provider",platform},{"loginMethod",platform=="tx"?"qq":"qr"},
             {"device",QUuid::createUuid().toString(QUuid::Id128)}},[&](const Obj &v){result=v;});
         QTRY_VERIFY_WITH_TIMEOUT(!result.isEmpty(),30000);
-        bridge.abort(job);
+        if(result.contains("event")) bridge.abort(job);
         QVERIFY2(result["event"]=="qr",qPrintable(result.value("code").toString()));
         const auto bytes=QByteArray::fromBase64(result.value("image").toString().section(',',1).toLatin1());
         QVERIFY(!QImage::fromData(bytes).isNull());
@@ -515,6 +743,21 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!result.isEmpty(),40000);
         QVERIFY2(result["ok"].toBool(),qPrintable(result.value("code").toString()));
         QVERIFY(!result["items"].toArray().isEmpty());
+        if(qEnvironmentVariableIsSet("QINGYIN_CHECK_ART")) {
+            Covers covers(this);
+            QList<Obj> items;
+            for(const auto &value:result["items"].toArray()) {
+                const auto item=value.toObject();
+                if(!Covers::address(item).isEmpty()) items.append(item);
+                if(items.size()==3) break;
+            }
+            QVERIFY2(!items.isEmpty(),"No safe artwork in catalog results");
+            auto loaded=[&]{
+                for(const auto &item:std::as_const(items)) if(!covers.image(item).isNull()) return true;
+                return false;
+            };
+            QTRY_VERIFY_WITH_TIMEOUT(loaded(),10000);
+        }
     }
     void cancel() {
         Bridge bridge(this);
@@ -597,17 +840,20 @@ private slots:
         const auto source=QString(R"JS(
             if(typeof process!=='undefined' || typeof __native!=='undefined' || typeof fetch!=='undefined') throw Error();
             lx.on('request',()=>null);
-            lx.send('inited',{sources:{tx:{actions:['musicUrl'],qualitys:['128k']}}});
+            lx.send('inited',{sources:{tx:{actions:['musicUrl','downloadUrl'],qualitys:['128k']}}});
         )JS");
         bridge.request({{"op","lx-info"},{"provider","lx"},{"script",source}},[&](const Obj &v){result=v;});
         QTRY_VERIFY_WITH_TIMEOUT(!result.isEmpty(),10000);
         QVERIFY(result["abilities"].toObject().contains("tx"));
+        QVERIFY(result["downloads"].toArray().contains("tx"));
+        QVERIFY(result["caches"].toArray().contains("tx"));
     }
 };
 int main(int argc,char **argv) {
     QTemporaryDir dir;
     if(!dir.isValid()) return 1;
     qputenv("XDG_CONFIG_HOME",dir.path().toUtf8());
+    qputenv("XDG_CACHE_HOME",dir.path().toUtf8());
     qputenv("XDG_DATA_HOME",dir.path().toUtf8());
     QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
     QApplication app(argc,argv);

@@ -1,6 +1,7 @@
 #pragma once
 #include "bridge.hpp"
 #include <QCache>
+#include <QDeadlineTimer>
 #include <QPixmap>
 #include <QUrl>
 #include <QSet>
@@ -17,6 +18,7 @@ signals:
     void changed();
 private:
     QCache<QString,QPixmap> cache{40};
+    QCache<QString,QDeadlineTimer> failed{128};
     QSet<QString> pending;
     QNetworkAccessManager *network=nullptr;
     int active=0;

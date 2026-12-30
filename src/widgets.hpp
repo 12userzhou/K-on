@@ -1,4 +1,9 @@
 #pragma once
+class QDialog;
+class QPushButton;
+#ifdef QINGYIN_PHONE
+void pinDismiss(QDialog *dialog,QPushButton *button);
+#endif
 #include "bridge.hpp"
 #include <QIcon>
 #include <functional>
@@ -9,11 +14,13 @@
 struct Colors {
     QString bg,panel,inner,text,second,muted,line,hover,accent,selected,active,warning;
 };
-class QDialog;
 class QComboBox;
 class QVBoxLayout;
 QComboBox *choiceBox();
-bool confirmRemoval(QWidget *parent,const QString &title,const QString &message);
+#ifdef QINGYIN_PHONE
+void setupLyricTouch(QListWidget *lines);
+#endif
+bool confirmAction(QWidget *parent,const QString &title,const QString &message,const QString &accept="删除");
 QVBoxLayout *dialogBody(QDialog *dialog,QSize preferred={});
 Colors colors();
 QString styleSheet(const Colors &c);

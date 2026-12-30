@@ -188,7 +188,7 @@ void Window::openImported(const Obj &entry) {
 void Window::removeImported(const Obj &entry) {
     const auto path=diskPath(entry["saved"].toString());
     if(path.isEmpty() || QFileInfo(path).isSymLink()) return;
-    if(!confirmRemoval(this,"删除本机歌单","仅从轻音移除此歌单，平台账号和播放队列会保留。确认删除？")) return;
+    if(!confirmAction(this,"删除本机歌单","仅从轻音移除此歌单，平台账号和播放队列会保留。确认删除？")) return;
     if(!QFile::remove(path)) {showNotice("无法删除本机歌单。");return;}
     history.clear();
     showImported();
@@ -822,7 +822,13 @@ public:
         status->setObjectName("importStatus");
         layout->addWidget(status);
         auto *buttons=new QHBoxLayout;
-        buttons->addWidget(back);buttons->addStretch();buttons->addWidget(cancel);buttons->addWidget(start);
+        buttons->addWidget(back);buttons->addStretch();
+#ifdef QINGYIN_PHONE
+        pinDismiss(this,cancel);
+#else
+        buttons->addWidget(cancel);
+#endif
+        buttons->addWidget(start);
         layout->addLayout(buttons);
         connect(cancel,&QPushButton::clicked,this,&PlaylistTransfer::reject);
         connect(back,&QPushButton::clicked,this,[this]{

@@ -24,6 +24,30 @@ function supported(data) {
   return result;
 }
 
+function offlineAction(q,data,source) {
+  const entry=data.sources[source];
+  const caching=q.op==='lx-cache';
+  if(caching && entry.cache!==false) {
+    if(entry.actions.includes('cacheUrl')) return 'cacheUrl';
+    if(entry.cache===true && !entry.actions.includes('downloadUrl')) return 'musicUrl';
+  }
+  if((!caching || entry.cache!==false) && entry.download!==false) {
+    if(entry.actions.includes('downloadUrl')) return 'downloadUrl';
+    if(entry.download===true) return 'musicUrl';
+  }
+  if(caching && entry.cache===true) return 'musicUrl';
+  return null;
+}
+
+function offlineInfo(data,abilities) {
+  const result={};
+  for(const [op,key] of [['lx-download','downloads'],['lx-cache','caches']]) {
+    const ids=Object.keys(abilities).filter(id=>offlineAction({op},data,id));
+    if(ids.length || (key==='caches' && result.downloads)) result[key]=ids;
+  }
+  return result;
+}
+
 // Only catalog fields cross this boundary. Never pass a provider request, account or device id.
 function parameters(q,abilities) {
   const source=q.provider==='kugou'?'kg':q.provider;
@@ -42,7 +66,7 @@ function parameters(q,abilities) {
   if (source==='kg') Object.assign(info,{hash:s.id,album_audio_id:s.audioId,album_id:s.albumId});
   if (source==='tx') Object.assign(info,{songId:s.songId,strMediaMid:s.mediaId,mid:s.id});
   if (source==='mg') Object.assign(info,{copyrightId:s.id,contentId:s.contentId,songId:s.songId});
-  return {source,action:'musicUrl',info:{type,musicInfo:info}};
+  return {source,action:q.op==='lx-download'?'downloadUrl':'musicUrl',info:{type,musicInfo:info}};
 }
 
-module.exports={metadata,supported,parameters,qualityNames,qualities};
+module.exports={metadata,supported,offlineAction,offlineInfo,parameters,qualityNames,qualities};

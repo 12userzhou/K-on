@@ -60,7 +60,7 @@ function kgPlaylist(v) {
   const lid = text(v.listid ?? v.list_id);
   const title = text(present(v.name,v.listname,v.specialname));
   if ((!gid && !lid) || !title || Number(v.list_create_userid) < 0) return;
-  return {provider:'kg', kind:'playlist', id:gid || lid, gid, lid, title,
+  return {provider:'kg', kind:'playlist', id:gid || lid, gid, lid, title, ...artwork(present(v.pic,v.img,v.imgurl,v.cover,v.flexible_cover)),
     count:seconds(present(v.song_count,v.count,v.m_count,v.total,v.music_num))};
 }
 function bdSong(s) {
@@ -73,7 +73,7 @@ function bdPlaylists(data, first) {
   const result = [];
   const add = (item, source, isLiked = false) => {
     if (!item?.id || result.some(row=>row.id===String(item.id))) return;
-    result.push({provider:'bd', kind:'playlist', id:String(item.id),
+    result.push({provider:'bd', kind:'playlist', id:String(item.id), ...artwork(item.pic || item.cover || item.img),
       title:text(isLiked ? '我喜欢' : item.name) || '未命名歌单',
       count:seconds(item.musicCount ?? item.musicCnt), source:Number(item.sourceType) || source,
       owned:source===5});

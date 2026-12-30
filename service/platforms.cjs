@@ -164,6 +164,7 @@ async function tencent(q,{poll,request=read,qq=require('qqmusic-api-enhanced'),g
       const item=playlist('tx',v.tid || v.dissid || v.disstid || v.id,
         v.dissname || v.name || v.title || v.dirname || v.dirName,
         v.song_cnt || v.songnum || v.song_count || v.songNum);
+      if(item) Object.assign(item,artwork(v.logo || v.cover || v.picurl || v.diss_cover));
       const dirId=text(v.dirId??v.dirid);
       if(item && safeId(dirId) && !v.invalid &&
         (String(v.uin)===String(session.uin) || data.created?.includes(v) || data.v_playlist?.includes(v))) {
@@ -273,6 +274,7 @@ async function netease(q,{poll,request=read}) {
     const {data}=await api('user/playlist',{uid:session.uid,limit,offset});
     return listPage(data.playlist,v=>{
       const item=playlist('wy',v.id,v.name,v.trackCount);
+      if(item) Object.assign(item,artwork(v.coverImgUrl || v.picUrl));
       if(item) item.owned=String(v.userId??v.creator?.userId)===String(session.uid) && !v.subscribed;
       return item;
     },offset,null,
@@ -398,6 +400,7 @@ async function bilibili(q,{poll,request=read}) {
     const {data}=await api('/x/v3/fav/folder/created/list-all',{up_mid:session.uid});
     return listPage(data?.list || [],v=>{
       const item=playlist('bili',v.id,v.title,v.media_count);
+      if(item) Object.assign(item,artwork(v.cover));
       if(item) item.owned=true;
       return item;
     },0,null,{hasMore:false});
@@ -512,7 +515,7 @@ async function migu(q,{mg=require('migu-api-enhanced')}) {
       const v=row?.musicList || row?.playList || row?.playlist || row?.resource || row;
       const entry=playlist('mg',v?.musicListId||v?.playlistId||v?.playListId||v?.id||v?.contentId,
         v?.musicListName||v?.playlistName||v?.title||v?.name,v?.musicNum||v?.songCount||v?.songNum);
-      if (entry) entry.owned=created.includes(row);
+      if (entry) Object.assign(entry,{owned:created.includes(row)},artwork(v.cover || v.img || v.imageUrl));
       return entry;
     };
     return listPage([...created,...collected],convert,offset,null,

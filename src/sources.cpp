@@ -74,7 +74,13 @@ bool Window::saveScript(const QByteArray &script,const Obj &result) {
         if(!value.contains("://")) label[field]=value.left(128);
     }
     if(label["name"].toString().isEmpty()) label["name"]="LX Music 音源";
-    const Obj saved{{"info",label},{"abilities",result["abilities"]}};
+    Obj saved{{"info",label},{"abilities",result["abilities"]}};
+    for(auto key:{"downloads","caches"}) {
+        QJsonArray ids;
+        for(const auto &entry:result[key].toArray())
+            if(result["abilities"].toObject().contains(entry.toString())) ids.append(entry);
+        if(result.contains(key)) saved[key]=ids;
+    }
     settings.setValue("sources/"+id,QJsonDocument(saved).toJson(QJsonDocument::Compact));
     settings.sync();
     return settings.status()==QSettings::NoError;
@@ -86,6 +92,13 @@ void Window::updateSourceButton() {
     const bool enabled=source=="lx"?!info.isEmpty():
         settings.value("useSourceForPlatforms",true).toBool() && info["abilities"].toObject().contains(key);
     menuButton->setIcon(glyph("menu",enabled?colors().accent:colors().second,20));
+#ifdef QINGYIN_PHONE
+    if(!television) {
+        menuButton->setAccessibleName("设置");
+        menuButton->setToolTip("设置");
+        return;
+    }
+#endif
     menuButton->setToolTip(enabled?"正在使用 LX 音源 · "+sourceName(info).toHtmlEscaped():"更多 · 本地文件与音源");
 }
 
@@ -192,7 +205,11 @@ void Window::sourceDialog() {
     }
     actions->addWidget(remove);
     actions->addStretch();
+#ifdef QINGYIN_PHONE
+    pinDismiss(dialog,close);
+#else
     actions->addWidget(close);
+#endif
     actions->addWidget(select);
     layout->addLayout(actions);
     auto current=[choices]{
@@ -207,8 +224,8 @@ void Window::sourceDialog() {
     };
     connect(shared,&QCheckBox::toggled,dialog,updateActions);
     connect(choices,&QListWidget::currentRowChanged,dialog,[=]{
-        updateActions();
         const auto id=current();
+        updateActions();
         if(id.isEmpty()) {detail->setText("使用平台本身提供的播放地址。");return;}
         const auto meta=scriptInfo(id);
         const auto abilities=meta["abilities"].toObject();
@@ -216,7 +233,8 @@ void Window::sourceDialog() {
         for(auto it=abilities.constBegin();it!=abilities.constEnd();++it) {
             QStringList q;
             for(const auto &v:it.value().toArray()) q<<v.toString();
-            names<<(it.key()=="kg"?"酷狗两版":nameOf(it.key()))+" ("+q.join(" / ")+")";
+            names<<(it.key()=="kg"?"酷狗两版":nameOf(it.key()))+" ("+q.join(" / ")+")"+
+                (meta["downloads"].toArray().contains(it.key())?" · 支持下载":" · 仅播放");
         }
         detail->setText(names.join("  ·  ")+"    ·    "+id.left(10));
     });
@@ -323,11 +341,12 @@ void Window::sourceDialog() {
     };
     connect(remove,&QPushButton::clicked,dialog,[=]{
         const auto id=current();
-        if(!validId(id) || !confirmRemoval(dialog,"删除音源","删除轻音保存的这份音源副本？原文件会保留。")) return;
+        if(!validId(id) || !confirmAction(dialog,"删除音源","删除轻音保存的这份音源副本？原文件会保留。")) return;
         if(QFile::exists(sourcePath(id)) && !QFile::remove(sourcePath(id))) {
             detail->setText("未能删除音源文件。");return;
         }
         settings.remove("sources/"+id);
+        settings.remove("offlineRights/"+id);
         if(id==settings.value("activeSource").toString()) settings.remove("activeSource");
         populate(settings.value("activeSource").toString());
         changed();

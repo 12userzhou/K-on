@@ -145,7 +145,11 @@ LyricsPage::LyricsPage(QWidget *parent):QWidget(parent) {
 #endif
     lines->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     lines->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+#ifdef QINGYIN_PHONE
+    setupLyricTouch(lines);
+#else
     QScroller::grabGesture(lines->viewport(),QScroller::TouchGesture);
+#endif
     lines->setWordWrap(true);
     lines->setResizeMode(QListView::Adjust);
     lines->setSpacing(3);

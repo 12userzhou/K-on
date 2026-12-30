@@ -44,6 +44,11 @@ if "updatePlayback(" not in source:
                        "return this.playback.close(this.context).then(() => qpa.handleAbilityOnDestroy(this));")
     ability.write_text(source)
 
+# Avoid logging launch parameters on cold starts and when returning from another app.
+for template in (ability, Path("entry/src/main/ets/qabilitystage/QAbilityStage.ets")):
+    lines = template.read_text().splitlines(keepends=True)
+    template.write_text("".join(line for line in lines if not ("hilog." in line and "JSON.stringify" in line)))
+
 # Remove the previous SVG with the same resource ID on incremental builds.
 for scope in ("AppScope", "entry/src/main"):
     (Path(scope) / "resources/base/media/qingyin.svg").unlink(missing_ok=True)

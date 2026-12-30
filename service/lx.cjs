@@ -9,7 +9,7 @@ const {default:variant}=require('@jitl/quickjs-wasmfile-release-sync');
 const {Failure,mediaUrl}=require('./catalog.cjs');
 const transport=require('./lx-https.cjs');
 const bootstrap=readFileSync(join(__dirname,'lx-runtime.js'),'utf8');
-const {metadata,supported,parameters,qualityNames,qualities}=require('./lx-info.cjs');
+const {metadata,supported,offlineAction,offlineInfo,parameters,qualityNames,qualities}=require('./lx-info.cjs');
 
 function convert(operation,input,encoding) {
   if (input.length>512*1024) throw new Error('input too large');
@@ -89,8 +89,10 @@ async function run(q,net=transport) {
         const abilities=supported(message.data);
         if (!Object.keys(abilities).length) throw new Failure('lx-unsupported');
         evaluate('__checkHandler()');
-        if (q.op==='lx-info') return {info,abilities};
+        if(q.op==='lx-info') return {info,abilities,...offlineInfo(message.data,abilities)};
         const params=parameters(q,abilities);
+        if(q.op==='lx-download' || q.op==='lx-cache') params.action=offlineAction(q,message.data,params.source);
+        if(!params.action) throw new Failure('lx-unsupported');
         initialized=true;
         info.quality=qualityNames[qualities.indexOf(params.info.type)];
         evaluate('__request('+JSON.stringify(params)+')');
@@ -110,7 +112,13 @@ async function run(q,net=transport) {
       } else if (initialized && message.kind==='resolved') {
         const url=mediaUrl(typeof message.data==='string'?message.data:message.data?.url);
         if (!url?.startsWith('https://')) throw new Failure('lx-failed');
-        try {await net.publicAddress(url);} catch {throw new Failure('lx-network');}
+        let address;
+        try {address=(await net.publicAddress(url))?.address;} catch {throw new Failure('lx-network');}
+        if(q.op==='lx-download' || q.op==='lx-cache') {
+          if(message.data?.[q.op==='lx-cache'?'cache':'download']===false) throw new Failure('lx-unsupported');
+          if(!address) throw new Failure('lx-network');
+          return {url,quality:info.quality,pin:address};
+        }
         return {url,quality:info.quality,custom:true};
       } else if (message.kind==='failed') break;
     }

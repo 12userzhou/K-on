@@ -1,4 +1,7 @@
 #include "window.hpp"
+#include "phone.hpp"
+#include "readahead.hpp"
+#include <QCryptographicHash>
 #include "lyrics.hpp"
 #include "spotify.hpp"
 #include <QDesktopServices>
@@ -19,6 +22,8 @@
 #include <QListWidget>
 #include <QPlainTextEdit>
 #include <QNetworkProxy>
+#include <QNetworkAccessManager>
+#include <algorithm>
 #include <QScrollBar>
 #include <QTcpSocket>
 #include <QTcpServer>
@@ -31,6 +36,45 @@
 #include <utility>
 
 namespace {
+class AudioReply final:public QNetworkReply {
+    QByteArray body;
+public:
+    AudioReply(QObject *parent,QByteArray bytes,int declared,int status):QNetworkReply(parent),body(bytes) {
+        setAttribute(QNetworkRequest::HttpStatusCodeAttribute,status);
+        setHeader(QNetworkRequest::ContentLengthHeader,declared);
+        open(QIODevice::ReadOnly);
+        QTimer::singleShot(0,this,[this] {
+            emit readyRead();
+            if(!isFinished()) {setFinished(true);emit finished();}
+        });
+    }
+    void abort() override {
+        if(isFinished()) return;
+        setError(OperationCanceledError,"cancelled");
+        setFinished(true);
+        emit finished();
+    }
+    qint64 bytesAvailable() const override {return body.size()+QNetworkReply::bytesAvailable();}
+    qint64 readData(char *data,qint64 length) override {
+        if(body.isEmpty()) return -1;
+        const auto size=qMin<qint64>(body.size(),length);
+        std::copy_n(body.constData(),size,data);
+        body.remove(0,size);
+        return size;
+    }
+};
+class AudioNetwork final:public QNetworkAccessManager {
+public:
+    QByteArray body;
+    int declared=0,status=200;
+    bool checked=false;
+    QNetworkReply *createRequest(Operation op,const QNetworkRequest &req,QIODevice *) override {
+        checked=op==GetOperation && req.url().host()=="203.0.113.2" && req.peerVerifyName()=="audio.example.org" &&
+                req.rawHeader("Host")=="audio.example.org" && !req.hasRawHeader("Cookie") &&
+                req.attribute(QNetworkRequest::RedirectPolicyAttribute)==QNetworkRequest::ManualRedirectPolicy;
+        return new AudioReply(this,body,declared,status);
+    }
+};
 QString testNode() {
 #ifdef Q_OS_WIN
     // Unpacked Windows tests should use the same runtime as the player.
@@ -124,6 +168,247 @@ private slots:
         QSettings().clear();
         browserOpens=0;
         authorization.clear();
+    }
+    void syncSchema() {
+        const auto data=Phone::encode("lossless",3,2048);
+        const auto v=Phone::decode(data);
+        QCOMPARE(v.size(),4);
+        QCOMPARE(v.value("cacheMiB").toInt(),2048);
+        QVERIFY(Phone::decode(Phone::encode("lossless",4,512)).isEmpty());
+        QVERIFY(Phone::decode(Phone::encode("high",3,2049)).isEmpty());
+        QVERIFY(Phone::decode(Phone::encode("unknown",2,512)).isEmpty());
+        QVERIFY(Phone::decode(data+QByteArray(1025,' ')).isEmpty());
+        for(auto field:{"auth","session","script","url","device","provider","platform"}) {
+            auto modified=v;
+            modified[field]="unused";
+            QVERIFY(!Phone::valid(modified));
+        }
+        for(const auto &addr:{"127.0.0.1","0.0.0.0","172.32.0.1","::1","203.0.113.2"})
+            QVERIFY(!Phone::local(QHostAddress(addr)));
+        for(const auto &addr:{"10.2.3.4","172.31.0.1","192.168.1.1"})
+            QVERIFY(Phone::local(QHostAddress(addr)));
+    }
+    void settingsFile() {
+        QTemporaryDir dir;
+        Window w;
+        w.settings.setValue("activeSource","never-export");
+        w.quality="lossless";w.setMode(2);
+        w.setCacheLimit(128);
+        w.phoneSettings();
+        auto *dialog=w.findChild<QDialog *>("syncDialog");
+        QVERIFY(dialog);
+        const auto path=dir.filePath("settings.json");
+        auto choose=[&](const QString &label) {
+            auto *action=button(dialog,label);
+            QVERIFY(action && action->isEnabled());
+            action->click();
+            QPointer<QFileDialog> picker=dialog->findChild<QFileDialog *>();
+            QVERIFY(picker);
+            picker->setDirectory(dir.path());
+            auto *name=picker->findChild<QLineEdit *>("fileNameEdit");
+            QVERIFY(name);
+            name->setText(path);
+            QMetaObject::invokeMethod(picker,"accept",Qt::QueuedConnection);
+            QTRY_VERIFY(!picker);
+        };
+        choose("导出配置");
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QCOMPARE(file.readAll(),Phone::encode("lossless",2,128));
+        file.close();
+        w.quality="standard";w.setMode(1);w.setCacheLimit(0);
+        choose("导入配置");
+        QCOMPARE(w.mode(),1);
+        QVERIFY(button(dialog,"取消")->isEnabled());
+        button(dialog,"取消")->click();
+        QCOMPARE(w.cacheLimit(),0);
+        choose("导入配置");
+        auto *apply=button(dialog,"确认应用");
+        QVERIFY(apply && apply->isEnabled());
+        apply->click();
+        QCOMPARE(w.mode(),2);
+        QCOMPARE(w.quality,"lossless");
+        QCOMPARE(w.cacheLimit(),128);
+        QCOMPARE(w.settings.value("activeSource").toString(),"never-export");
+        dialog->reject();
+    }
+    void lanConfirmation() {
+        if(Phone::interfaces().isEmpty()) QSKIP("No private network interface");
+        Window sender,receiver;
+        sender.quality="lossless";sender.setMode(3);
+        receiver.quality="standard";receiver.setMode(0);
+        sender.phoneSettings();receiver.phoneSettings();
+        auto *a=sender.findChild<QDialog *>("syncDialog");
+        auto *b=receiver.findChild<QDialog *>("syncDialog");
+        QVERIFY(a && b);
+        auto *local=a->findChild<QComboBox *>();
+        auto *ip=b->findChild<QLineEdit *>(QString(),Qt::FindDirectChildrenOnly);
+        QVERIFY(local && ip);
+        ip->setText(local->currentText());
+        auto *share=button(a,"开启共享");
+        auto *receive=button(b,"确认接收");
+        auto *approve=button(a,"确认发送");
+        QVERIFY(share && receive && approve);
+        share->click();
+        QVERIFY(!approve->isEnabled());
+        receive->click();
+        QTRY_VERIFY(approve->isEnabled());
+        QVERIFY(!button(b,"确认应用"));
+        button(a,"取消")->click();
+        QTRY_VERIFY(receive->isEnabled());
+        QVERIFY(!approve->isEnabled());
+        share->click();receive->click();
+        QTRY_VERIFY(approve->isEnabled());
+        approve->click();
+        QTRY_VERIFY(button(b,"确认应用"));
+        QCOMPARE(receiver.quality,"standard");
+        QCOMPARE(receiver.mode(),0);
+        button(b,"确认应用")->click();
+        QCOMPARE(receiver.quality,"lossless");
+        QCOMPARE(receiver.mode(),3);
+        a->reject();b->reject();
+    }
+    void audioTransfer() {
+        QTemporaryDir dir;
+        const auto path=dir.filePath("candidate.audio");
+        QFile original(makeWav(dir.filePath("silence.wav"),1));
+        QVERIFY(original.open(QIODevice::ReadOnly));
+        const auto wav=original.readAll();
+        auto run=[&](const QByteArray &data,int length,int status,int capacity,bool success) {
+            auto network=std::make_unique<AudioNetwork>();
+            auto *transport=network.get();
+            network->body=data;network->declared=length;network->status=status;
+            Phone::Transfer task(this,std::move(network));
+            bool finished=false;
+            qint64 progress=0;
+            task.progress=[&](qint64 received,qint64){progress=received;};
+            QString type;
+            task.fetch(QUrl("https://audio.example.org/fixture"),path,capacity,[&](QString result){
+                type=result;finished=true;
+            },"203.0.113.2");
+            QTRY_VERIFY(finished);
+            QVERIFY(transport->checked);
+            if(success) QCOMPARE(progress,data.size());
+            QCOMPARE(type,success?QString("wav"):QString());
+            QCOMPARE(QFileInfo::exists(path),success);
+        };
+        run(wav,wav.size(),302,20000,false);
+        run(wav,wav.size()+1,200,20000,false);
+        run(wav,wav.size(),200,1024,false);
+        run(QByteArray(32,'x'),32,200,20000,false);
+        run(wav,wav.size(),200,20000,true);
+        QFile result(path);
+        QVERIFY(result.open(QIODevice::ReadOnly));
+        QCOMPARE(result.readAll(),wav);
+    }
+    void cachePlayback() {
+        Window w;
+        const QByteArray script="fixture";
+        const Obj meta{{"abilities",Obj{{"kg",QJsonArray{"320k"}}}}};
+        QVERIFY(w.saveScript(script,meta));
+        const auto id=QCryptographicHash::hash(script,QCryptographicHash::Sha256).toHex();
+        w.settings.setValue("activeSource",QString::fromLatin1(id));
+        auto item=song(1);
+        item["viaLx"]=true;
+        item["freeSign"]="discard";
+        QVERIFY(!w.downloadable(item));
+        const auto key="offlineRights/"+QString::fromLatin1(id);
+        w.settings.setValue(key,2);
+        QVERIFY(!w.downloadable(item));
+        QVERIFY(!w.lxRequest(item,script,"lx-download").contains("licensed"));
+        w.settings.remove(key);
+        auto allowed=meta;
+        allowed["downloads"]=QJsonArray{"kg"};
+        QVERIFY(w.saveScript(script,allowed));
+        QVERIFY(w.downloadable(item));
+        QVERIFY(!w.lxRequest(item,script,"lx-download")["item"].toObject().contains("freeSign"));
+        w.settings.remove("cacheMiB");
+        QCOMPARE(w.cacheLimit(),16);
+        w.setCacheLimit(1,true);
+        QCOMPARE(w.cacheLimit(),1);
+        w.setCacheLimit(0);
+        QCOMPARE(w.cacheLimit(),0);
+    }
+    void boundedPreload() {
+        // Keep the decoder side idle until the ring is full. Interrupt the
+        // upstream once and check byte-for-byte recovery at the exact offset.
+        QTcpServer source;
+        source.setProxy(QNetworkProxy::NoProxy);
+        QVERIFY(source.listen(QHostAddress::LocalHost));
+        QByteArray body(9*Phone::MiB+103,0);
+        for(int i=0;i<body.size();++i) body[i]=char((i*47+i/257)%251);
+        QList<qint64> starts;
+        connect(&source,&QTcpServer::newConnection,&source,[&]{
+            auto *s=source.nextPendingConnection();
+            connect(s,&QTcpSocket::readyRead,s,[&,s]{
+                if(!s->peek(4096).contains("\r\n\r\n")) return;
+                const auto req=s->readAll().toLower();
+                const auto from=req.mid(req.indexOf("range: bytes=")+13).split('-').first().toLongLong();
+                starts.append(from);
+                const auto size=QByteArray::number(body.size());
+                s->write("HTTP/1.1 206 Partial Content\r\nContent-Range: bytes "+QByteArray::number(from)+"-"+
+                    QByteArray::number(body.size()-1)+"/"+size+"\r\nContent-Length: "+QByteArray::number(body.size()-from)+
+                    "\r\nConnection: close\r\n\r\n");
+                s->write(body.mid(from,starts.size()==1?231771:-1));
+                s->disconnectFromHost();
+            });
+        });
+        ReadAhead buffer(nullptr);
+        const auto local=buffer.open(QUrl(QString("http://127.0.0.1:%1/sound").arg(source.serverPort())),Phone::MiB);
+        QVERIFY(!local.isEmpty());
+        QTcpSocket client;
+        client.setProxy(QNetworkProxy::NoProxy);
+        client.setReadBufferSize(1024);
+        client.connectToHost(QHostAddress::LocalHost,local.port());
+        client.write("GET "+local.path().toLatin1()+" HTTP/1.1\r\nRange: bytes=0-\r\n\r\n");
+        QTRY_COMPARE_WITH_TIMEOUT(buffer.available(),Phone::MiB,8000);
+        QCOMPARE(starts,QList<qint64>({0,231771}));
+        client.setReadBufferSize(0);
+        QByteArray received=client.readAll();
+        connect(&client,&QTcpSocket::readyRead,&client,[&]{received+=client.readAll();});
+        QTRY_VERIFY_WITH_TIMEOUT(client.state()==QTcpSocket::UnconnectedState,10000);
+        received+=client.readAll();
+        QVERIFY(received.startsWith("HTTP/1.1 206"));
+        QVERIFY(received.mid(received.indexOf("\r\n\r\n")+4)==body);
+        QCOMPARE(buffer.available(),0);
+        QCOMPARE(starts.size(),2);
+    }
+    void startupBuffer() {
+        QTemporaryDir dir;
+        const auto path=makeWav(dir.filePath("silent.wav"));
+        QFile f(path);
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        const auto bytes=f.readAll();
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        int requests=0;
+        connect(&server,&QTcpServer::newConnection,&server,[&]{
+            auto *s=server.nextPendingConnection();
+            connect(s,&QTcpSocket::readyRead,s,[&,s]{
+                if(!s->peek(4096).contains("\r\n\r\n")) return;
+                const auto query=s->readAll();
+                ++requests;
+                const bool range=query.toLower().contains("range: bytes=0-");
+                QByteArray h=range?"HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 0-"+QByteArray::number(bytes.size()-1)+"/"+QByteArray::number(bytes.size())+"\r\n":"HTTP/1.1 200 OK\r\n";
+                s->write(h+"Accept-Ranges: bytes\r\nContent-Length: "+QByteArray::number(bytes.size())+"\r\nConnection: close\r\n\r\n"+bytes);
+                s->disconnectFromHost();
+            });
+        });
+        Window w;
+        w.setCacheLimit(2);
+        const QUrl source(QString("http://127.0.0.1:%1/audio").arg(server.serverPort()));
+        w.startMedia(source);
+        QVERIFY(w.ahead);
+        QTRY_VERIFY_WITH_TIMEOUT(w.canSeek(),7000);
+        if(!QMediaDevices::audioOutputs().isEmpty()) QTRY_VERIFY_WITH_TIMEOUT(w.position()>150,7000);
+        QVERIFY(w.ahead);
+        QCOMPARE(requests,1);
+        w.stop();
+        QVERIFY(!w.ahead);
+        w.setCacheLimit(0);
+        w.startMedia(source);
+        QVERIFY(!w.ahead);
+        w.stop();
     }
     void startup() {
         Window w;
@@ -831,6 +1116,9 @@ private slots:
         const auto conceptTabs=buttons();
         QVERIFY(!conceptTabs.contains("sms"));
         QVERIFY(conceptTabs.contains("qr") && conceptTabs["qr"]->isChecked());
+        QVERIFY(conceptTabs.contains("kg-wechat"));
+        conceptTabs["kg-wechat"]->click();
+        QVERIFY(conceptTabs["kg-wechat"]->isChecked() && w.loginJob);
         QVERIFY(conceptTabs.contains("qq"));
         conceptTabs["qq"]->click();
         QVERIFY(conceptTabs["qq"]->isChecked() && w.loginJob);
@@ -1757,6 +2045,7 @@ int main(int argc,char **argv) {
     QTemporaryDir dir;
     if(!dir.isValid()) return 1;
     qputenv("XDG_CONFIG_HOME",dir.path().toUtf8());
+    qputenv("XDG_CACHE_HOME",dir.path().toUtf8());
     qputenv("XDG_DATA_HOME",dir.path().toUtf8());
     qunsetenv("QINGYIN_SPOTIFY_CLIENT_ID");
     QSettings::setDefaultFormat(QSettings::IniFormat);

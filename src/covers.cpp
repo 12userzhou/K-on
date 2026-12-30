@@ -81,7 +81,11 @@ void Covers::finish(const QString &key,const QImage &photo) {
         if(n>256) square=square.scaledToWidth(256,Qt::SmoothTransformation);
         art=QPixmap::fromImage(square);
     }
-    cache.insert(key,new QPixmap(art));
+    if(!art.isNull()) cache.insert(key,new QPixmap(art));
+    else {
+        // A timeout while switching networks must not hide the cover forever.
+        failed.insert(key,new QDeadlineTimer(30000));
+    }
     emit changed();
 }
 
@@ -90,12 +94,13 @@ void Covers::embedded(const Obj &item,const QImage &photo) {
 }
 
 QPixmap Covers::image(const Obj &item,bool priority) {
-    if(item.isEmpty() || item["kind"]=="playlist") return {};
+    if(item.isEmpty()) return {};
     const bool local=item["provider"]=="local";
     const auto url=local?QUrl():address(item);
     if(!local && url.isEmpty()) return {};
     const auto key=local?localKey(item):url.toString();
     if(auto *art=cache.object(key)) return *art;
+    if(auto *until=failed.object(key);until && !until->hasExpired()) return {};
     if(pending.contains(key) || (!priority && pending.size()>=3)) return {};
     if(local) {
         const auto path=item["id"].toString();

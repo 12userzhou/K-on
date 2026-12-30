@@ -1,7 +1,7 @@
 'use strict';
 const bootstrap=require('lx-bootstrap');
 const {Failure,mediaUrl}=require('../service/catalog.cjs');
-const {metadata,supported,parameters,qualityNames,qualities}=require('../service/lx-info.cjs');
+const {metadata,supported,offlineAction,offlineInfo,parameters,qualityNames,qualities}=require('../service/lx-info.cjs');
 const net=require('./lx-net.cjs');
 
 // __native('lx') is a second QuickJS runtime with only post and conversion
@@ -29,8 +29,10 @@ async function run(q) {
         const abilities=supported(m.data);
         if(!Object.keys(abilities).length) throw new Failure('lx-unsupported');
         evaluate('__checkHandler()');
-        if(q.op==='lx-info') return {info,abilities};
+        if(q.op==='lx-info') return {info,abilities,...offlineInfo(m.data,abilities)};
         const params=parameters(q,abilities);
+        if(q.op==='lx-download' || q.op==='lx-cache') params.action=offlineAction(q,m.data,params.source);
+        if(!params.action) throw new Failure('lx-unsupported');
         initialized=true;
         info.quality=qualityNames[qualities.indexOf(params.info.type)];
         evaluate('__request('+JSON.stringify(params)+')');
@@ -46,7 +48,13 @@ async function run(q) {
       } else if(initialized && m.kind==='resolved') {
         const url=mediaUrl(typeof m.data==='string'?m.data:m.data?.url);
         if(!url?.startsWith('https://')) throw new Failure('lx-failed');
-        try {net.publicAddress(url);} catch {throw new Failure('lx-network');}
+        let address;
+        try {address=net.publicAddress(url);} catch {throw new Failure('lx-network');}
+        if(q.op==='lx-download' || q.op==='lx-cache') {
+          if(m.data?.[q.op==='lx-cache'?'cache':'download']===false) throw new Failure('lx-unsupported');
+          if(!address) throw new Failure('lx-network');
+          return {url,quality:info.quality,pin:address};
+        }
         return {url,quality:info.quality,custom:true};
       } else if(m.kind==='failed') break;
     }

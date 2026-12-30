@@ -13,7 +13,7 @@
       {
         "name": "QAbility",
         "srcEntry": "./ets/qability/QAbility.ets",
-        "launchType": "specified",
+        "launchType": "singleton",
         "description": "搜索在线曲库，播放音乐并查看歌词",
         "icon": "$media:layered_image",
         "label": "$string:QAbility_label",

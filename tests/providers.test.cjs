@@ -673,3 +673,40 @@ test('artwork is a public image path, with no query or credentials',async()=>{
   })});
   assert.equal(wy.items[0].cover,'https://p2.music.126.net/id==/a.jpg');
 });
+
+test('LX download requires a separate declared action, anonymous input and public HTTPS',async()=>{
+  const request={...custom,op:'lx-download',item:{provider:'kugou',id:hash}};
+  await assert.rejects(run(request),{code:'lx-unsupported'});
+  const script=source.replace("actions:['musicUrl']","actions:['musicUrl','downloadUrl']")
+                     .replace("action!=='musicUrl'","action!=='downloadUrl'");
+  const meta=await run({op:'lx-info',provider:'lx',script});
+  assert.deepEqual(meta.downloads,['kg']);
+  await assert.rejects(run({...request,script,auth}),{code:'invalid'});
+  await assert.rejects(run({...request,script,item:{...request.item,freeSign:'unused'}}),{code:'invalid'});
+  const net={http:async()=>({body:{url}}),publicAddress:async()=>({address:'203.0.113.2'})};
+  const result=await lx.run({...request,script},net);
+  assert.equal(result.pin,'203.0.113.2');
+  assert.equal(result.quality,'high');
+  await assert.rejects(lx.run({...request,script},{...net,publicAddress:async()=>{throw Error();}}),{code:'lx-network'});
+});
+
+test('LX cache and download honor separate grants for ordinary musicUrl sources',async()=>{
+  const net={http:async()=>({body:{url}}),publicAddress:async()=>({address:'203.0.113.2'})};
+  const cache={...custom,op:'lx-cache',item:{provider:'kugou',id:hash}};
+  const download={...cache,op:'lx-download'};
+  for(const req of [cache,download]) {
+    await assert.rejects(lx.run(req,net),{code:'lx-unsupported'});
+    await assert.rejects(run({...req,licensed:true}),{code:'invalid'});
+    const granted=source.replace("actions:['musicUrl']","download:true,actions:['musicUrl']");
+    assert.equal((await lx.run({...req,script:granted},net)).pin,'203.0.113.2');
+    await assert.rejects(run({...req,licensed:'yes'}),{code:'invalid'});
+    const script=source.replace("actions:['musicUrl']","download:false,cache:false,actions:['musicUrl']");
+    await assert.rejects(lx.run({...req,script,licensed:true},net),{code:'lx-unsupported'});
+  }
+  const script=source.replace("actions:['musicUrl']","cache:true,actions:['musicUrl']");
+  const meta=await run({op:'lx-info',provider:'lx',script});
+  assert.deepEqual(meta.caches,['kg']);
+  assert.equal(meta.downloads,undefined);
+  assert.equal((await lx.run({...cache,script},net)).quality,'high');
+  await assert.rejects(lx.run({...download,script},net),{code:'lx-unsupported'});
+});

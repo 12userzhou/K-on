@@ -1,5 +1,9 @@
 #include "window.hpp"
 #include "lyrics.hpp"
+#ifndef QINGYIN_LOCAL_ONLY
+#include "phone.hpp"
+#include "readahead.hpp"
+#endif
 #include <QJsonArray>
 #include <QPainter>
 #include <QAudioDevice>
@@ -47,6 +51,7 @@ void Window::setMode(int id) {
     playMode=qBound(0,id,3);
     const QStringList modes={"order","loop","single","random"};
     const QStringList names={"顺序播放","列表循环","单曲循环","随机播放"};
+    settings.setValue("mode",playMode);
     order->setIcon(glyph(modes[playMode],playMode?colors().accent:colors().second,18));
     order->setToolTip(names[playMode]);order->setAccessibleName(names[playMode]);emit playerChanged();
 }
@@ -111,6 +116,7 @@ void Window::stop() {
     pausedSelection=false;
 #ifndef QINGYIN_LOCAL_ONLY
     bridge.abort(playJob);
+    delete ahead; ahead=nullptr;
 #endif
     if(media) {media->stop();media->setSource({});}
     actualQuality.clear();
@@ -271,7 +277,10 @@ bool Window::retryStream() {
     const auto serial=++playSerial;
     stream.recovering=true;
     stream.stableFrom=stream.checkpoint;
-    const int delays[]={600,2000,5000};
+#ifndef QINGYIN_LOCAL_ONLY
+    delete ahead; ahead=nullptr;
+#endif
+    const int delays[]={stream.checkpoint>0?100:600,2000,5000};
     const int delay=delays[stream.retries++];
     if(media && !media->source().isEmpty()) {
         media->stop();
@@ -352,18 +361,8 @@ void Window::loadCurrent() {
     if(!script.isNull() && script.isEmpty()) {
         failPlayback("自定义音源文件已丢失或被更改，请在「更多」里重新导入。");return;
     }
-    Obj q=script.isNull()?args(p,"audio"):Obj{{"op","lx-audio"},{"provider",p},{"script",script}};
+    Obj q=script.isNull()?args(p,"audio"):lxRequest(item,script,"lx-audio");
     if(script.isNull()) q["item"]=item;
-    else {
-        // Keep provider-specific session fields out of the script worker's pipe.
-        Obj song;
-        for(const auto field:{"provider","id","title","artist","album","albumId","seconds",
-                              "audioId","songId","mediaId","contentId"}) {
-            const auto value=item.value(field);
-            if(value.isString() || value.isDouble()) song[field]=value;
-        }
-        q["item"]=song;
-    }
     if(!stream.recovering) {
         stream.quality=quality;
         stream.sourceId=sourceId;
@@ -459,6 +458,13 @@ void Window::startMedia(QUrl url,bool paused) {
         });
         connect(media,&QMediaPlayer::durationChanged,this,[this]{updateClock();emit playerChanged();});
         connect(media,&QMediaPlayer::seekableChanged,this,[this]{updateClock();emit playerChanged();});
+        // Some backends publish seekability and duration after LoadedMedia.
+        auto ready=[this]{
+            if(!stream.recovering) return;
+            QTimer::singleShot(0,this,[this,serial=playSerial]{if(playSerial==serial) restoreStream();});
+        };
+        connect(media,&QMediaPlayer::seekableChanged,this,ready);
+        connect(media,&QMediaPlayer::durationChanged,this,ready);
         connect(media,&QMediaPlayer::metaDataChanged,this,[this]{
             const auto item=now();
             if(item["provider"]=="local" && !media->source().isEmpty()) {
@@ -499,6 +505,17 @@ void Window::startMedia(QUrl url,bool paused) {
             auto serial=playSerial;
             QTimer::singleShot(0,this,[this,serial,e]{
                 if(serial!=playSerial) return;
+#ifndef QINGYIN_LOCAL_ONLY
+                if(ahead && !stream.checkpoint && !stream.recovering) {
+                    // A backend or server may not support proxied playback.
+                    const auto original=ahead->direct();
+                    delete ahead; ahead=nullptr;
+                    ++playSerial;
+                    media->setSource(original);
+                    if(!stream.paused) resumeMedia();
+                    return;
+                }
+#endif
                 if(now()["provider"]=="local") {failPlayback("无法打开本地音频，请检查文件和格式。");return;}
                 if(e==QMediaPlayer::NetworkError || e==QMediaPlayer::ResourceError ||
                    // A stream that already decoded may have been truncated.
@@ -513,6 +530,15 @@ void Window::startMedia(QUrl url,bool paused) {
     }
     const bool restore=stream.recovering && stream.checkpoint>0;
     if(!restore) stream.recovering=false;
+#ifndef QINGYIN_LOCAL_ONLY
+    delete ahead; ahead=nullptr;
+    if(cacheLimit() && (url.scheme()=="https" || url.scheme()=="http")) {
+        ahead=new ReadAhead(this);
+        const auto buffered=ahead->open(url,cacheLimit()*Phone::MiB);
+        if(buffered.isEmpty()) {delete ahead; ahead=nullptr;}
+        else url=buffered;
+    }
+#endif
     media->setSource(url);
     if(restore) {
         // Do not start the song from zero while the new stream is opening.

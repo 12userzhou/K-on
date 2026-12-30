@@ -1,6 +1,6 @@
 'use strict';
 const { setTimeout: sleep } = require('node:timers/promises');
-const { Failure, limit, quality, text, kgList, kgSong, kgPlaylist, kgAudio, bdSong, bdPlaylists, page, mediaUrl } = require('./catalog.cjs');
+const { Failure, artwork, limit, quality, text, kgList, kgSong, kgPlaylist, kgAudio, bdSong, bdPlaylists, page, mediaUrl } = require('./catalog.cjs');
 const transfer=require('./playlist.cjs');
 
 function parameters(q) {
@@ -56,7 +56,7 @@ async function bodian(q, send, makeApi, wait, appLogin) {
               (typeof row.id==='number' && !Number.isSafeInteger(row.id))) continue;
           seen.add(id);
           const count = Number(row.musicCount);
-          items.push({provider:'bd',kind:'playlist',id,title,source,publicList:true,
+          items.push({provider:'bd',kind:'playlist',id,title,source,publicList:true,...artwork(row.pic || row.cover || row.img),
             count:Number.isSafeInteger(count) && count>0 ? count : 0});
           if (items.length===200) return {items,next:-1};
         }
@@ -374,16 +374,17 @@ async function run(q,send,clients={}) {
     const meta=await require('./lx.cjs').run({op:'lx-info',script:bytes.toString('utf8')});
     return {...meta,scriptBase64:bytes.toString('base64')};
   }
-  if (!q || (!['lx-info','lx-audio'].includes(q.op) && !/^[a-f0-9]{32}$/.test(q.device)) ||
+  if (!q || (!['lx-info','lx-audio','lx-download','lx-cache'].includes(q.op) && !/^[a-f0-9]{32}$/.test(q.device)) ||
       (!['kg','kugou','bd','tx','wy','bili','mg','kw'].includes(q.provider) && !(q.provider==='lx' && q.op==='lx-info'))
-      || !['search','login','sms-send','web-auth','library','tracks','audio','lx-info','lx-audio','discover',
+      || !['search','login','sms-send','web-auth','library','tracks','audio','lx-info','lx-audio','lx-download','lx-cache','discover',
            'playlist-create','playlist-add'].includes(q.op)
       || (q.op==='audio' && !quality.includes(q.quality))
-      || (['tracks','audio','lx-audio'].includes(q.op) && (!q.item?.id || q.item.provider!==q.provider))
+      || (['tracks','audio','lx-audio','lx-download','lx-cache'].includes(q.op) && (!q.item?.id || q.item.provider!==q.provider))
       || (q.op==='search' && (typeof q.query!=='string' || !q.query.trim() || q.query.length > 180)))
     throw new Failure('invalid');
   if (q.op.startsWith('lx-')) {
-    const audio=q.op==='lx-audio';
+    const offline=q.op==='lx-cache' || q.op==='lx-download';
+    const audio=q.op==='lx-audio' || offline;
     const fields=audio?['op','provider','script','quality','item']:['op','provider','script'];
     if (Object.keys(q).some(k=>!fields.includes(k))) throw new Failure('invalid');
     if (audio) {

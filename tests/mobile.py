@@ -126,6 +126,9 @@ def check_android(path, signer, abi):
     require(any('"android.app.background_running"' in c and
                 re.search(r"android:value\([^)]*\)=\(type 0x12\)0xffffffff\b", c) for c in components),
             "Qt must handle media commands in the background")
+    require(any(c.startswith("activity ") and '"org.qtproject.qt.android.bindings.QtActivity"' in c
+                and re.search(r"android:launchMode\([^)]*\)=\(type 0x1[01]\)0x2\b", c) for c in components),
+            "The player must reuse its Android task")
     for name, kind in (("PlaybackService", "service"), ("PlatformLogin", "activity")):
         matches = [c for c in components if c.startswith(kind + " ") and f'"org.qingyin.player.{name}"' in c]
         require(len(matches) == 1 and re.search(r"android:exported\([^)]*\)=\(type 0x12\)0x0\b", matches[0]),
@@ -137,7 +140,7 @@ def check_android(path, signer, abi):
     return {"libc++_shared.so", "libssl_3.so", "libcrypto_3.so"} | {
         f"lib{lib}_{abi}.so" for lib in ("qingyin", "Qt6Widgets", "Qt6Multimedia", "Qt6Network",
                                         "plugins_platforms_qtforandroid", "plugins_multimedia_ffmpegmediaplugin",
-                                        "plugins_tls_qopensslbackend")}
+                                        "plugins_tls_qopensslbackend", "plugins_imageformats_qjpeg")}
 
 
 def check_harmony(archive):
@@ -151,6 +154,7 @@ def check_harmony(archive):
     require(module.get("requestPermissions") == [{"name": "ohos.permission.INTERNET"}, {"name": "ohos.permission.KEEP_BACKGROUND_RUNNING"}],
             "Unexpected HarmonyOS permissions")
     ability = next(a for a in module["abilities"] if a["name"] == "QAbility")
+    require(ability.get("launchType") == "singleton", "Expected one HarmonyOS player ability")
     require(ability.get("backgroundModes") == ["audioPlayback"], "Missing audio background mode")
     require(ability.get("icon") == manifest["app"].get("icon") == "$media:qingyin", "Wrong launcher icon")
     icon = (Path(__file__).resolve().parents[1] / "harmonyos/qingyin.png").read_bytes()
@@ -161,7 +165,7 @@ def check_harmony(archive):
     require(module.get("mainElement") == "QAbility" and "ets/modules.abc" in archive.namelist(),
             "Missing HarmonyOS entry point")
     return {"libqingyin.so", "libqohos.so", "libQt6Widgets.so", "libQt6Multimedia.so",
-            "libentry.so", "libohosmediaplugin.so", "libQt6Network.so", "libqopensslbackend.so"}
+            "libentry.so", "libohosmediaplugin.so", "libqjpeg.so", "libQt6Network.so", "libqopensslbackend.so"}
 
 
 def check(path, signer=None, abi="arm64-v8a"):

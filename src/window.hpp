@@ -16,6 +16,7 @@
 #include <functional>
 #include <optional>
 
+class ReadAhead;
 struct Page {
     QString provider, op, title, query, channel;
     QString publicDevice;
@@ -91,11 +92,23 @@ private:
 #endif
 #ifndef QINGYIN_LOCAL_ONLY
     Bridge bridge;
+    void phoneSettings();
+    void downloadTrack(Obj item);
+    bool downloadable(const Obj &item) const;
+    Obj lxRequest(const Obj &item,const QString &script,const QString &op) const;
+    int cacheLimit() const;
+    void setCacheLimit(int limit,bool clear=false);
+    ReadAhead *ahead=nullptr;
     QHash<QString,QString> lxCatalogDevices;
     QHBoxLayout *catalogHeader=nullptr;
 #ifdef QINGYIN_EMBEDDED
     friend class RemoteNavigation;
     bool television=false;
+#ifdef QINGYIN_PHONE
+    void openSettingsPage();
+    QWidget *settingsPage=nullptr;
+    void setupPhoneList();
+#endif
     void setupNavigation();
     void enableTelevision();
     void openTelevisionMusic();

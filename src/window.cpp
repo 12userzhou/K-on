@@ -169,6 +169,9 @@ void Window::setup() {
     menuButton=iconBtn("menu","更多 · 本地文件与音源",20);
     updateSourceButton();
     connect(menuButton,&QPushButton::clicked,this,[this]{
+#ifdef QINGYIN_PHONE
+        if(!television) {openSettingsPage();return;}
+#endif
         QMenu menu(this);
         menu.addAction(glyph("list",colors().accent,17),"导入歌单…",[this]{importPlaylist();});
         menu.addAction("已导入的本机歌单",this,&Window::showImported);
@@ -187,6 +190,13 @@ void Window::setup() {
         if(!television || TvFiles::hasDocumentPicker())
 #endif
             menu.addAction(glyph("folder",colors().second,17),audioTitle,this,&Window::openDialog);
+#ifdef QINGYIN_EMBEDDED
+        if(!television)
+#endif
+        {
+            menu.addAction("缓存与同步…",this,&Window::phoneSettings);
+            menu.addAction("下载当前歌曲…",[this,item=now()]{downloadTrack(item);});
+        }
         outputMenu(menu.addMenu("播放设备"));
         menu.addAction("选择本地歌词…",this,&Window::chooseLyrics)->setEnabled(!now().isEmpty());
 #ifndef QINGYIN_EMBEDDED
@@ -317,6 +327,7 @@ void Window::setup() {
         if(emptyAction=="open") openDialog();
         else if(emptyAction=="home") goBack();
 #ifndef QINGYIN_LOCAL_ONLY
+        else if(emptyAction=="site") openSite(source);
         else if(emptyAction=="login") login(source);
         else if(emptyAction=="discover") browseBodian();
         else if(emptyAction=="retry") query(retryMore?page.next:0);
@@ -326,7 +337,7 @@ void Window::setup() {
 
     list=new QListWidget;list->setUniformItemSizes(true);list->setMouseTracking(true);
     list->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
-#ifdef QINGYIN_COMPACT
+#if defined(QINGYIN_COMPACT) && !defined(QINGYIN_PHONE)
     QScroller::grabGesture(list->viewport(),QScroller::TouchGesture);
 #endif
 #ifndef QINGYIN_LOCAL_ONLY
@@ -337,7 +348,9 @@ void Window::setup() {
     list->setSelectionMode(QAbstractItemView::SingleSelection);
     list->setAccessibleName("曲目与歌单");list->viewport()->installEventFilter(this);
     delegate=new SongDelegate(list);list->setItemDelegate(delegate);
-#ifdef QINGYIN_COMPACT
+#ifdef QINGYIN_PHONE
+    setupPhoneList();
+#elif defined(QINGYIN_COMPACT)
     connect(list,&QListWidget::itemClicked,this,[this](auto *item){activate(list->row(item));});
 #else
     connect(list,&QListWidget::itemDoubleClicked,this,[this](auto *item){activate(list->row(item));});
@@ -355,6 +368,13 @@ void Window::setup() {
             const auto playlist=item->data(Qt::UserRole).toJsonObject();
             menu.addAction("导入到其他平台…",[this,playlist]{importPlaylist(playlist);});
             if(playlist.contains("saved")) menu.addAction("删除本机歌单…",[this,playlist]{removeImported(playlist);});
+        }
+        const auto song=item->data(Qt::UserRole).toJsonObject();
+#ifdef QINGYIN_EMBEDDED
+        if(!television)
+#endif
+        if(!folder && song["provider"]!="local") {
+            menu.addAction("下载歌曲…",[this,song]{downloadTrack(song);});
         }
 #endif
         if(!folder && !queueView) menu.addAction("加入播放队列",[this,i]{enqueue(i);});
@@ -836,6 +856,13 @@ void Window::navigate(Page dest,bool remember) {
     render(true);
 }
 void Window::keyPressEvent(QKeyEvent *event) {
+#ifdef QINGYIN_PHONE
+    if(settingsPage && event->key()==Qt::Key_Back) {
+        event->accept();
+        if(!event->isAutoRepeat()) goBack();
+        return;
+    }
+#endif
     if(event->key()==Qt::Key_Back && (nowPlaying->isChecked() || queueView || !history.isEmpty())) {
         event->accept();
         if(!event->isAutoRepeat()) goBack();
@@ -851,6 +878,9 @@ void Window::keyPressEvent(QKeyEvent *event) {
     QWidget::keyPressEvent(event);
 }
 void Window::goBack() {
+#ifdef QINGYIN_PHONE
+    if(settingsPage) {pages->setCurrentIndex(0);menuButton->setFocus();return;}
+#endif
     if(nowPlaying->isChecked()) {showLyrics(false);return;}
     if(queueView) {showQueue(false);return;}
     if(!history.empty()) navigate(history.takeLast(),false);
@@ -981,6 +1011,10 @@ void Window::render(bool reset) {
         else if(loading || (folders&&keyringBusy.contains(source)&&!accounts.contains(source))) setEmpty("bars","正在载入…","");
         else if(page.op=="imports") setEmpty("list","还没有本机歌单","点「导入歌单」添加，也可以打开平台歌单再导入。");
         else if(folders && source=="lx") showSourceHome();
+#ifdef QINGYIN_PHONE
+        else if(folders && source=="kw" && !television)
+            setEmpty("user","酷我音乐","在酷我官网登录和收听，账号仅在官网生效。也可直接搜索，或从更多中管理音源。","酷我官网登录","site");
+#endif
         else if(folders && !supportsLogin(source))
             setEmpty("search","搜索"+nameOf(source),source=="kw"?
                 "搜索歌曲或粘贴酷我公开歌单链接。账号与会员播放在官网窗口使用，轻音可选用已授权的 LX 音源。":
@@ -1039,6 +1073,7 @@ void Window::render(bool reset) {
 
 bool Window::eventFilter(QObject *target,QEvent *event) {
     if(target==nowPlaying && event->type()==QEvent::Resize) updateCard();
+#ifndef QINGYIN_PHONE
     if(target==list->viewport() && (event->type()==QEvent::MouseButtonPress || event->type()==QEvent::MouseButtonDblClick)) {
         auto mouse=static_cast<QMouseEvent *>(event);
         if(mouse->button()!=Qt::LeftButton) return false;
@@ -1058,6 +1093,7 @@ bool Window::eventFilter(QObject *target,QEvent *event) {
             return true;
         }
     }
+#endif
     if(target==list && event->type()==QEvent::KeyPress) {
         int key=static_cast<QKeyEvent *>(event)->key();
         if(key==Qt::Key_Return || key==Qt::Key_Enter) {activate(list->currentRow());return true;}
@@ -1175,6 +1211,7 @@ void Window::resizeEvent(QResizeEvent *e) {
     updatePlayer();
 }
 void Window::closeEvent(QCloseEvent *e) {
+    for(auto *dialog:findChildren<QDialog *>("syncDialog")) dialog->reject();
     if(sourceManager) sourceManager->reject();
     if(loginDialog) loginDialog->reject();
     for(auto *chooser:findChildren<QFileDialog *>("audioChooser")) chooser->reject();
